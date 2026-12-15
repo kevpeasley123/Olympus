@@ -1,3 +1,4 @@
+import {projectLabel} from "./orbitPalette";
 import { architectureOrbits } from "./architectureOrbits";
 import * as T from "three";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
@@ -135,16 +136,68 @@ export function mountHybridScene(host: HTMLDivElement, layout: CommandLayout, cu
   constellationGroup.name="Real constellation yaw";
   networkScene.add(constellationGroup);
   const emptyAssets: readonly import("./pantheonGalaxy").GalaxyAsset[]=[];
-  const galaxy=layout.orbitalCards?buildPantheonGalaxy(networkScene):undefined;
+  const galaxy=layout.orbitalCards?buildPantheonGalaxy(networkScene,scene):undefined;
   const dial=host.closest(".command-instrument__dial");
-  const selectAsset=(e:Event)=>{
-    if(!galaxy || !(e instanceof MouseEvent) || (e.target instanceof Element && e.target.closest("button,a,input")))return;
+  const tooltip=document.createElement("div");
+  tooltip.className="star-tooltip";tooltip.hidden=true;tooltip.setAttribute("aria-hidden","true");
+  if(galaxy)dial?.appendChild(tooltip);
+  const ray=new T.Raycaster();
+  const coreCenter=new T.Vector3(0,0,6);
+  let coreTip:number|undefined;
+  let hovered:string|undefined;
+  let hoverX=0,hoverY=0;
+  function atPointer(e:Event){
+    if(!galaxy || !(e instanceof MouseEvent) || (e.target instanceof Element && e.target.closest("button,a,input,textarea")))return;
     const box=canvas.getBoundingClientRect();
-    const ray=new T.Raycaster();
     ray.setFromCamera(new T.Vector2(2*(e.clientX-box.left)/box.width-1,1-2*(e.clientY-box.top)/box.height),camera);
-    const label=galaxy.pick(ray);
-    if(label)window.dispatchEvent(new CustomEvent("olympus:inspect-asset",{detail:label}));
+    // Pointer motion has fractional coordinates. Clicks may be rounded to
+    // integers, enough to cross into a different star in a dense projection.
+    const retain=e.type==="click"&&Math.hypot(e.clientX-hoverX,e.clientY-hoverY)<2;
+    // Prefer the real star if the two projections ever meet. Include the
+    // opening inside the glyph so it is easy to enter with touch or mouse.
+    const item=galaxy.pick(ray,retain?hovered:undefined);
+    if(!item&&layout.flagship&&ray.ray.distanceToPoint(coreCenter)<57)return "omega" as const;
+    return item;
+  }
+  function clearHover(){
+    window.clearTimeout(coreTip);coreTip=undefined;
+    hovered=undefined;tooltip.hidden=true;dial?.removeAttribute("data-star-hover");
+  }
+  function hoverAsset(e:Event){
+    if(!dial||!(e instanceof PointerEvent)||e.pointerType==="touch")return;
+    const item=atPointer(e);
+    if(!item){clearHover();return;}
+    const box=dial.getBoundingClientRect();
+    if(item==="omega"){
+      if(coreTip!==undefined)return;
+      clearHover();
+      dial.setAttribute("data-star-hover","true");
+      tooltip.textContent="Open orbit";
+      tooltip.style.left=(e.clientX-box.left)+"px";
+      tooltip.style.top=(e.clientY-box.top-16)+"px";
+      coreTip=window.setTimeout(()=>{tooltip.hidden=false},285);
+      return;
+    }
+    window.clearTimeout(coreTip);coreTip=undefined;
+    hovered=item.id;hoverX=e.clientX;hoverY=e.clientY;
+    dial.setAttribute("data-star-hover","true");
+    const kind=item.kind??item.id.split(":",1)[0];
+    tooltip.textContent=kind[0].toUpperCase()+kind.slice(1)+" · "+projectLabel(item.label,item.projectSize);
+    tooltip.style.left=Math.max(100,Math.min(box.width-100,e.clientX-box.left))+"px";
+    tooltip.style.top=(e.clientY-box.top-12)+"px";
+    tooltip.hidden=false;
+  }
+  const selectAsset=(e:Event)=>{
+    const label=atPointer(e);
+    if(label==="omega"){
+      clearHover();
+      dial?.dispatchEvent(new Event("olympus:open-orbit",{bubbles:true}));
+      return;
+    }
+    if(label){clearHover();window.dispatchEvent(new CustomEvent("olympus:inspect-asset",{detail:label}));}
   };
+  dial?.addEventListener("pointermove",hoverAsset);
+  dial?.addEventListener("pointerleave",clearHover);
   dial?.addEventListener("click",selectAsset);
   constellationGroup.visible=!layout.orbitalCards;
   const constellationMotion=current().constellationMotion??{yaw:0};
@@ -333,12 +386,15 @@ export function mountHybridScene(host: HTMLDivElement, layout: CommandLayout, cu
   function render(now:number) {
     if(stopped)return;
     frame=undefined;timer=undefined;
+    // The host can disappear between scheduling and executing a frame.
+    // Only resize and visibility events should wake a hidden instrument.
+    if(hidden()){previous=0;lastSignature="";return;}
     const value=current(), moving=value.running&&document.visibilityState==="visible";
     const delta=moving&&previous?Math.min((now-previous)/1000,.05):0;
     if(moving)pointer.lerp(pointerTarget,1-Math.exp(-delta*CONSTELLATION_DEPTH.parallaxResponse));
     else {pointer.set(0,0);pointerTarget.set(0,0);}
     time+=delta;previous=now;
-    galaxy?.update(time,value.assets??emptyAssets,!moving);
+
     const accent = value.engine === "codex" ? 0x79baff : ORANGE;
     warm.color.lerp(engineTint.setHex(accent), .08);
     glow.emissive.lerp(engineTint, .08);
@@ -351,6 +407,12 @@ export function mountHybridScene(host: HTMLDivElement, layout: CommandLayout, cu
     const missionCount=missionScene?.update(value.missions??[],value.selectedMission??null,delta)??0;
     // Figure states keep wall-clock time so brief transitions end even when motion is reduced.
     const figureStates=figures?.update(value.activity?.length?[...(value.missions??[]),...value.activity]:value.missions??[],agentConstellationSnapshot(),delta,now/1000,moving)??"";
+    const focused=hovered??value.selectedStar;
+    galaxy?.update(time,value.assets??emptyAssets,!moving,focused,!!hovered,value.currentSteps);
+    if(HARNESS_ATTRIBUTES&&galaxy){
+      const point=focused&&galaxy.position(focused)?.project(camera);
+      canvas.dataset.starPoint=point?[point.x,point.y].join(","):"";
+    }
     if(HARNESS_ATTRIBUTES)canvas.dataset.figureStates=figureStates;
     if(HARNESS_ATTRIBUTES&&galaxy){canvas.dataset.galaxyTime=String(time);canvas.dataset.galaxyYaw=String(galaxy.group.rotation.y);canvas.dataset.galaxyBodies=String(missionCount);canvas.dataset.missionPlanets=String(missionCount);canvas.dataset.galaxyDust=String(galaxy.particleCount);canvas.dataset.assetNodes=String(galaxy.count());canvas.dataset.sourcePulses=String(galaxy.activePulses());}
     constellationMotion.yaw=advanceConstellationYaw(constellationMotion.yaw,delta,moving);
@@ -463,7 +525,7 @@ export function mountHybridScene(host: HTMLDivElement, layout: CommandLayout, cu
     });
     if(HARNESS_ATTRIBUTES)canvas.dataset.executionSignals=String(executionSignals.filter(orb=>orb.visible).length);
     if(signal.visible){const e=edges[Math.floor(time/4.5)%edges.length];signal.position.copy(pos(executing?e.to:e.from)).lerp(pos(executing?e.from:e.to),(time%4.5)/2);}
-    const signature = `${value.state}/${moving?value.voiceLevel:0}/${JSON.stringify(light)}/${canvas.width}/${canvas.height}/${value.running}/${moving ? "" : JSON.stringify(value.missions)}/${JSON.stringify(value.activity??[])}/${value.selectedMission}/${figureStates}`;
+    const signature = `${value.state}/${moving?value.voiceLevel:0}/${JSON.stringify(light)}/${canvas.width}/${canvas.height}/${value.running}/${moving ? "" : JSON.stringify(value.missions)}/${JSON.stringify(value.activity??[])}/${value.selectedMission}/${figureStates}/${focused}/${galaxy?.activePulses()}/${galaxy?.count()}`;
     try { if(document.visibilityState==="visible" && host.getBoundingClientRect().width>0 && (moving || signature !== lastSignature)) { renderer.info.reset();composer.render(); renderCount++; lastSignature=signature; } }
     catch { stopped=true; fail("Rendering stopped unexpectedly."); return; }
     if(!announced && renderCount){announced=true;ready();}
@@ -500,6 +562,7 @@ export function mountHybridScene(host: HTMLDivElement, layout: CommandLayout, cu
     const geometries=new Set<T.BufferGeometry>(),materials=new Set<T.Material>();
     for(const root of [scene,networkScene])root.traverse(o=>{const drawable=o as T.Mesh;if(drawable.geometry)geometries.add(drawable.geometry);if(drawable.material)(Array.isArray(drawable.material)?drawable.material:[drawable.material]).forEach(m=>materials.add(m));});
     canyonBackground?.style.removeProperty('--omega-canyon-light');
+    dial?.removeEventListener("pointermove",hoverAsset);dial?.removeEventListener("pointerleave",clearHover);tooltip.remove();clearHover();
     dial?.removeEventListener("click",selectAsset);architecture?.dispose();missionScene?.dispose();figures?.dispose();
     halos.dispose();backdrop?.dispose();haloTexture.dispose();backdropTexture?.dispose();
     geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose()); structural.dispose();cool.dispose();glow.dispose();study.dispose();bloomPass.dispose();outputPass.dispose();composer.dispose();renderer.dispose();renderer.forceContextLoss();canvas.remove();

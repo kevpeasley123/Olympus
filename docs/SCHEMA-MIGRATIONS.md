@@ -9,6 +9,10 @@ so.
 
 ## Build notes
 
+- Migration 14 adds a one-row-per-edited-skill table. Existing documents keep their contents and implicitly start at revision one. Only a later operator edit retains a previous text and advances the counter.
+
+- Migration 13 adds optional Armory task profiles linked to resource skills. New table only. Existing documents are unchanged. See [Resource intake](RESOURCE-INTAKE.md).
+
 - Migration 12 adds the weekly review's proposals and Kevin's decision on each (`docs/VISION-REVIEW.md`). New table only.
 
 - Migration 11 adds Kevin's expectations and their per-run check results (`docs/VISION-REVIEW.md`). New tables only; no existing data is rewritten. Expectations are seeded as proposals when first read.

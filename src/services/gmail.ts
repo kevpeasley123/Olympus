@@ -52,7 +52,14 @@ export interface GmailHealth {
   nextAttemptAt?: string | null;
 }
 
-export function gmailHealth(state: GmailStatus | null): GmailHealth {
+export type BriefMailStatus = {
+  initialSyncPending?: boolean;
+  busy: boolean;
+  account: Pick<NonNullable<GmailStatus["account"]>, "enabled" | "status" | "lastSuccess" | "lastError" | "nextSync"> | null;
+};
+export const gmailBriefStatus = () => invoke<BriefMailStatus>("gmail_brief_status");
+
+export function gmailHealth(state: BriefMailStatus | null): GmailHealth {
   if (!state) return { state: "loading", label: "Loading connection…" };
   const account = state.account;
   if (state.busy && account?.status !== "syncing") return { state: "syncing", label: "Connection operation in progress…" };
@@ -65,6 +72,31 @@ export function gmailHealth(state: GmailStatus | null): GmailHealth {
     return { state: "sync-failed", label: "Connected · sync failed", detail: gmailError(account.lastError ?? "gmail_sync_failed"), action: "retry-sync", nextAttemptAt: account.nextSync };
   }
   return { state: "connected", label: "Connected · read only" };
+}
+
+export interface BriefMailWarning { text: string; settings: boolean }
+
+/** Snapshot of coverage when generation began. Never part of the saved or spoken answer. */
+export function briefMailCoverage(status: BriefMailStatus | null, now = Date.now()): BriefMailWarning | null {
+  if (!status) return { text: "I couldn’t check Gmail sync for this brief. Recent mail may be missing.", settings: false };
+  const health = gmailHealth(status);
+  const account = status.account;
+  if (!account?.enabled && !status.busy) return null;
+  const last = Date.parse(account?.lastSuccess ?? "");
+  const due = Date.parse(account?.nextSync ?? "");
+  const hasSync = Number.isFinite(last) && last <= now;
+  // Native sync sets the next deadline five minutes after a successful commit.
+  // Missing scheduling metadata cannot make an old cache current forever.
+  if (!status.initialSyncPending && health.state === "connected" && hasSync &&
+      (Number.isFinite(due) ? due > now : now - last < 5 * 60_000)) return null;
+  const reason = health.state === "auth" ? "Reconnect Gmail to include newer mail."
+    : health.state === "sync-failed" ? "Gmail sync failed before this brief."
+    : health.state === "syncing" ? "Gmail was still syncing when this brief started."
+    : "Recent mail may be missing from this brief.";
+  const when = hasSync
+    ? " Last sync " + new Date(last).toLocaleString(undefined, {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}) + "."
+    : " No confirmed sync yet.";
+  return {text:reason + when, settings:health.state === "auth" || health.state === "sync-failed"};
 }
 
 /*

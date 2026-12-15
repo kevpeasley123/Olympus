@@ -52,16 +52,21 @@ pub struct Settings {
     pub use_memory: bool,
 }
 
-/// Each switch is on unless Kevin turned it off.
+/// Only an absent row uses the original first-run default. Corruption,
+/// missing tables and unknown values cannot grant a memory permission.
+pub(super) fn preference(connection: &Connection, key: &str) -> rusqlite::Result<bool> {
+    let value: Option<String> = connection
+        .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0))
+        .optional()?;
+    match value.as_deref() {
+        None | Some("true") => Ok(true),
+        Some("false") => Ok(false),
+        _ => Err(rusqlite::Error::InvalidQuery),
+    }
+}
+
 pub fn settings(connection: &Connection) -> Settings {
-    let on = |key: &str| {
-        connection
-            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get::<_, String>(0))
-            .optional()
-            .ok()
-            .flatten()
-            .is_none_or(|value| value != "false")
-    };
+    let on = |key| preference(connection, key).unwrap_or(false);
     Settings { save_chats: on(SAVE_KEY), learn: on(LEARN_KEY), use_memory: on(USE_KEY) }
 }
 
@@ -799,7 +804,11 @@ pub fn chat_memory_status(db: State<Db>) -> Result<Status, String> {
 
 #[tauri::command]
 pub fn set_chat_memory(db: State<Db>, settings: Settings) -> Result<Status, String> {
-    let c = locked(&db)?;
+    update_settings(&*locked(&db)?, settings)
+}
+
+fn update_settings(connection: &Connection, settings: Settings) -> Result<Status,String> {
+    let c = connection.unchecked_transaction().map_err(|e|e.to_string())?;
     if settings.learn && !self::settings(&c).learn {
         // Turning learning back on is how stopped chats get another try.
         c.execute(&format!("UPDATE conversations SET memory_failures = 0 WHERE memory_failures >= {MAX_FAILURES}"), []).map_err(|e| e.to_string())?;
@@ -812,7 +821,9 @@ pub fn set_chat_memory(db: State<Db>, settings: Settings) -> Result<Status, Stri
         )
         .map_err(|e| e.to_string())?;
     }
-    status(&c)
+    let result = status(&c)?;
+    c.commit().map_err(|e|e.to_string())?;
+    Ok(result)
 }
 
 #[tauri::command]
@@ -823,6 +834,27 @@ pub fn learn_from_earlier_chats(db: State<Db>) -> Result<i64, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_missing_rows_get_first_run_defaults() {
+        let c = db();
+        assert!(settings(&c).use_memory);
+        c.execute("INSERT INTO settings(key,value) VALUES('chatMemory.use','broken')", []).unwrap();
+        assert!(!settings(&c).use_memory);
+        assert!(super::super::briefing_preferences::use_memory(&c).is_err());
+        let empty=Connection::open_in_memory().unwrap();
+        assert_eq!(settings(&empty), Settings{learn:false,save_chats:false,use_memory:false});
+    }
+
+    #[test]
+    fn memory_switches_commit_together_or_not_at_all() {
+        let c=db();
+        let before=settings(&c);
+        c.execute_batch("CREATE TRIGGER block_last BEFORE INSERT ON settings WHEN NEW.key='chatMemory.use'
+            BEGIN SELECT RAISE(ABORT,'test write failure'); END;").unwrap();
+        assert!(update_settings(&c,Settings{learn:false,save_chats:false,use_memory:false}).is_err());
+        assert_eq!(settings(&c),before);
+    }
 
     #[test]
     fn ordinary_conversation_learning_reaches_brief_context() {

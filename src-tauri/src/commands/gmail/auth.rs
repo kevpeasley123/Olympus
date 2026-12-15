@@ -281,11 +281,11 @@ pub fn authorize(
         .to_string();
     Ok((access, refresh))
 }
-// Google quotas updated May 2026: messages.get costs 20 units; user limit 6000/min.
-// Shared 250 ms spacing budgets 4800 units/min (20% headroom), 2000 reads in 500s.
-// https://developers.google.com/workspace/gmail/api/reference/quota
+// messages.get with format=full costs 60 units; the user limit is 6000/min.
+// Shared 750 ms spacing budgets 4800 units/min (20% headroom), 2000 reads in 1500s.
+// https://developers.google.com/workspace/gmail/api/guides/quotas
 const FETCH_WORKERS: usize = 4;
-const REQUEST_SPACING: Duration = Duration::from_millis(250);
+const REQUEST_SPACING: Duration = Duration::from_millis(750);
 fn refresh_failure(code: String) -> ApiError {
     match code.as_str() {
         "gmail_authentication_required" => ApiError::Auth("gmail_refresh_grant_rejected".into()),
@@ -698,14 +698,15 @@ mod quota_pacing_tests {
  #[test]fn cooldown_is_shared_and_adaptive_pacing_is_capped(){
   let runtime=Runtime::default();let api=GmailHttp::new("fixture".into(),ClientConfig{client_id:"fixture".into(),client_secret:String::new()},&runtime).unwrap();
   let before=Instant::now();api.hold(Duration::from_secs(60)).unwrap();
-  let first=api.session().unwrap().next_request;assert!(first>=before+Duration::from_secs(60));assert_eq!(api.session().unwrap().spacing,Duration::from_millis(500));
+  let first=api.session().unwrap().next_request;assert!(first>=before+Duration::from_secs(60));assert_eq!(api.session().unwrap().spacing,Duration::from_secs(1));
   for _ in 0..4{api.hold(Duration::from_secs(1)).unwrap();}
   let s=api.session().unwrap();assert!(s.next_request>=first);assert_eq!(s.spacing,Duration::from_secs(1));
  }
  #[test]fn message_reads_leave_headroom_under_current_google_quota(){
   let per_minute=60000/REQUEST_SPACING.as_millis();
-  assert!(per_minute*20<=4800,"Leave at least 20% of the 6000-unit user quota free");
-  assert!(REQUEST_SPACING.as_millis()*2000<=540000,"Fit bounded initial import in its ten-minute budget");
+  // Full message bodies cost 60 units; metadata-only reads cost 20.
+  assert!(per_minute*60<=4800,"Leave at least 20% of the 6000-unit user quota free");
+  assert!(REQUEST_SPACING.as_millis()*2000<=1_500_000,"Leave five minutes of the thirty-minute import budget for requests and recovery");
  }
 }
 

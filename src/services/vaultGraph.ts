@@ -28,7 +28,21 @@ export interface VaultGraphEdge {
   to: string;
 }
 
+export interface OrbitMetadata {
+  notes: Array<{
+    id: string;
+    title: string;
+    category: "decision" | "research" | "session" | "reconciliation";
+    projectNotes: string[];
+    recordedAt: string | null;
+    excerptRevision?: string;
+  }>;
+  links: Array<VaultGraphEdge & {kind: "corrects" | "derived" | "prior" | "supersedes" | "wiki"}>;
+  omitted: number;
+}
+
 export interface VaultGraphPayload {
+  orbit?: OrbitMetadata;
   nodes: VaultGraphNode[];
   edges: VaultGraphEdge[];
   projectCount: number;

@@ -1,8 +1,10 @@
-export interface SourceAccess { actor:string; source:string; sourceId?:string; operation:"read"|"cite"; success:boolean; at:number; run:string }
+import type {Artifact} from "./artifactStars";
+type Provenance={agentEventId?:number;target?:Artifact};
+export interface SourceAccess extends Provenance { actor:string; source:string; sourceId?:string; operation:"read"|"cite"|"edit"; success:boolean; at:number; run:string }
 let recent:SourceAccess[]=[];
 const listeners=new Set<()=>void>();
-export function recordSourceAccess(actor:string,source:string,success:boolean,run:string,operation:"read"|"cite"="read",sourceId?:string) {
-  recent=[{actor,source,success,run,operation,sourceId,at:performance.now()},...recent].slice(0,40);
+export function recordSourceAccess(actor:string,source:string,success:boolean,run:string,operation:"read"|"cite"|"edit"="read",sourceId?:string,provenance:Provenance={}) {
+  recent=[{actor,source,success,run,operation,sourceId,...provenance,at:performance.now()},...recent].slice(0,40);
   listeners.forEach(fn=>fn());
 }
 export const accessSnapshot=()=>recent;

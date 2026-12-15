@@ -1,142 +1,146 @@
 # Next session
+## Olympus 0.87.0 · December 14 release
 
-## Olympus 0.86.0 - merged November 16, 2026
+Release branch `codex/morning-brief-foundation`. Keep live data out of Git.
 
-Kevin installed 0.82.0 on November 15: the brief passed all eight checks and
-the first weekly review ran, proposing three brief instructions and two build
-tasks, built in 0.83.0. Kevin set Email analysis on November 15 after
-finding it under Subscription engines. Unconfirmed against real data:
-- 0.86.0: Hephaestus from chat ("have Hephaestus ...", "approve"), checks run
-  for Kevin, one approved revision (AGENT-DELEGATION.md); scheduled loops and
-  the self-check (LOOPS.md); brief reuse on reopen and on return after 8 hours.
-  No delegated run has ever happened: the first one is the test of all of it.
-- 0.85.0: "accept the proposals" / "approve the expectations" by chat or
-  voice; brief sees the email analysis route and says each thing once.
-- 0.84.0: Email analysis choice in the Gmail panel (installed; analysis ran
-  November 16, 20 situations).
-- 0.83.0: usage-limit notice; every skill rewrites a rejected answer once.
-- 0.79.0 to 0.82.0: expectations and brief checks, the weekly review, accepted
-  proposals as standing guidance, the email analysis route. Kevin accepted all
-  five proposals on November 16; the twelve expectations are still proposed.
-- 0.74.0 to 0.78.0: Activity Deck timeline and hand-offs, chat checkpoint
-  repair, the Ask Olympus revise loop, loop contracts, brief citation repair.
-- 0.65.0 to 0.73.0: usage, spoken brief, greeting, settled matters, voice
-  lead-in, visual passes, Import from X, Armory tab. See RELEASES.md.
+## Kevin's outcome and authority
 
-0.54.0 to 0.86.0 (pull requests 38 to 74) are merged. Kevin installed 0.58.0 on
-November 13 and it opened almost unstyled: a brace lost from `activityDeck.css`
-in 0.57.0 broke the joined production stylesheet. 0.59.0 fixes it and must be
-installed with `npm run update` from `Desktop/Projects/Olympus`. The installed
-build did open the schema-10 database.
+The morning brief must connect meaningful email with saved planning, explain
+what matters and why, orient him across project state and ideas, and offer
+useful recommendations. Quiet mail must not yield a generic empty response.
+Preserve natural speech, corrections, responsive navigation and reliable startup.
 
-The opening brief now runs on the Olympians workflow (0.60.0,
-BRIEFING-SYNTHESIS.md). The Codex briefing path refuses with a purchased-credits
-notice on Kevin's account and has produced no brief since November 13. Kevin
-reconnected Gmail on November 14; mail is current again.
+Kevin wants the Armory to grow through use. His example was saving an outside
+skill or program that turns an explanation into a 3D video, then benefiting
+on a later project. The overnight session and weekly limits were time bound.
+No prior model approval or timing instruction carries into a new session.
+Keep phone delivery, hosting and the Nuance interaction direction deferred.
+No change to the Testing status of Gmail. No mail writes. The harness still
+uses Claude Code. The conversation selector does not establish engine parity.
 
-Local speech (Whisper and Kokoro) runs from `%APPDATA%\com.projectolympus.commandstation\local-voice` and
-spoke again on November 14 (0.63.0 plus a runtime repair, SKILL-BACKBONE.md); it had
-been silent since the November 10 checkout move. Installing needs Kevin to approve
-the Windows administrator prompt; remote control cannot.
+## December 14 · Command and Armory
+Kevin approved the [Orbit](COMMAND-MISSION-PANTHEON.md#orbit) preview with
+project clusters, hover names, slower rotation and optional idle light trails.
+Verify the approved browser design and real agent activity separately in WebView2.
+Profile early typing in `hybridScene.ts`. Synthetic traces show 240–520 ms stalls.
 
-Before any release that touches CSS, render the production bundle
-(`npm run build`, `npx vite preview`), not only the development harness: the
-harness loads each stylesheet alone and hides this class of fault.
+Read [the verification record](reviews/2026-12-14-armory.md) and
+[resource intake](RESOURCE-INTAKE.md). This release includes reviewable
+guide imports, examples, local matching, a one-turn chat choice, saving a
+method from a reply, revisions and local video and CSV previews. Program
+references support planning only. No arbitrary programs run. The standard
+Codex chat picker offers Astra 6.3 alongside Sol. No engine default changed.
 
-Testing without Kevin: while `npm run tauri dev` is running on his PC, a session
-linked to it can pull into the checkout (the dev build rebuilds itself), drop a
-skill or chat request into `<app data>/dev-inbox` and read the result from `olympus.sqlite`
-(SKILL-RUNNER.md, "Development inbox"). Each run spends his Claude usage. Use it
-instead of asking him to click. When Kevin tests, he does it by typing in the
-chat window; never ask him to use another control.
+Use an example guide in a disposable profile. Verify that a later task in
+another project prompts for that guide, reject a near miss, then inspect
+the bytes the model would receive. With separate approval, test a fresh
+question through a live engine. Verify the answer, the scene or table, and
+whether the method helped. No such live test took place overnight.
 
-## Direction
+## December 13
 
-Set by Kevin on November 11: Olympus is an orchestrating harness over Codex,
-Claude Code and local models, with all agent work visible. Briefing and
-Gmail-analysis work is paused while the harness is built; the opening brief is
-the first workflow to move onto it. He approved engines using Olympus's own
-read-only tools, and retiring the paid API routes and the ChatGPT plan prototype.
-He selects the engine himself; automatic, cost-aware routing comes later.
+Read the [independent discovery review](reviews/2026-12-13-astra-and-artifact-stars.md),
+[follow-up](reviews/2026-12-13-responsiveness-and-brief-evidence.md) and
+[earlier review](reviews/2026-12-13-command-and-brief.md).
 
-## What 0.54.0 to 0.56.0 contain
+- Kevin authorized one bounded Astra discovery and drafting run and separate
+  engineering and visual reviews. All three are complete. The diagnostic
+  chose 9 of 110 eligible threads and 6 of 74 notes. It cited four records.
+  Timestamped operator messages were filtered out. The fix and new support
+  checks have only offline evidence. No private outputs belong in this repo.
+- Command maps tracked projects, linked worktrees, indexed notes and observed
+  files. Verify the ordinary native path on a real authorized read next.
+- Keep in view is local only. Automatic review declined implicit transmission
+  of saved details to another provider turn. Preserve that boundary.
+- Saved brief lookup precedes fresh mailbox work. Gmail status uses local
+  metadata. Reconnect can still be necessary. Claude stream retries have
+  fixtures. Later operator-approved diagnostics used a read-only sync.
+- Saved chat, a generated run and a model's interpretation are distinct.
+- Local speech can prepare while writing and stream whole sentences.
+  The separate muted desktop acceptance profile passed. This tests timing
+  and playback events. Kevin has not rated this audio.
+- Explicit approval commands and coding offers have tighter boundaries.
+  The check and revision workflow used simulated IPC only. A real Hephaestus
+  run, scheduling and service operation remain unproved.
+- A saved one-thread Olympians brief can ask for a distinct confirmation
+  before learning an email correction. Intervening turns invalidate it.
+  Multiple threads and general project corrections remain outside that path.
+- You can leave a dispatched saved text turn and draft elsewhere. A failed
+  save offers Copy in the originating chat. Switching chats during an automatic
+  mail wait skips just the unstarted brief. Keep the first-render regression.
 
-- One agent event stream ([AGENT-EVENTS.md](AGENT-EVENTS.md)), fed by Claude Code
-  delegation, background jobs and skill runs. The Pantheon figures move on it.
-- A read-only tool server inside the executable ([OLYMPUS-TOOLS.md](OLYMPUS-TOOLS.md)).
-- A skill runner on the Claude Code subscription ([SKILL-RUNNER.md](SKILL-RUNNER.md)):
-  opening brief, "Answer from my sources", "Ask Olympus".
-- Olympian profiles and hand-offs ([OLYMPIANS.md](OLYMPIANS.md)): Zeus plans, hands
-  parts to Athena and Themis as linked runs, and answers from their reports.
-- Citations marked verified only when the run asked for or was shown what they name.
-- The Activity Deck: Command's left column, built from recorded runs. The Armory
-  opens from its header; the step record is under Diagnostics. There is no
-  Deploy Agent button (removed November 13 at Kevin's instruction): work starts
-  from the chat.
-- Observed usage per engine, from what each run reported.
-- 0.55.0: `/ask` in the chat, `partly_holds`, long notes in parts, scoped planning,
-  survival of an invented tool name, and the development inbox.
-- 0.56.0: read-only tools in the Claude Code chat, answers cut to their bounds
-  rather than rejected, tolerance of unoffered tool names, Themis reading the
-  project list.
+## Next brief test
 
-## Real runs, Kevin's PC, development build
+Compare the normal subscription writer against the three fictional mornings
+when authorized. Score the reply deadline, changed reservation, omitted
+venue and volunteer insight before revealing the labels. The private local
+Three mornings page contains the Qwen drafts and separately written listening
+examples. Neither replaces a live acceptance test. No new engine default.
+The earlier Claude candidate b713f2a0 remains a reference, without acceptance.
 
-- November 11: "Answer from my sources" completed (nine tool calls, about $0.06)
-  and cited the learned record by path, closing the November 9 recall check for
-  skills. The opening-brief trial completed (seven tool calls, about $0.10).
-- November 12: "Ask Olympus" completed with Athena and Themis both reporting
-  (25 tool calls, 66 seconds, about $0.29 over four engine runs). Kevin confirmed
-  the Activity Deck showed the hand-offs and the stage count as they happened.
-- November 13: `/ask` worked from the chat; an inbox-started run completed with
-  Themis reading in parts and returning `partly_holds` (about $0.20, 47 seconds).
-- November 13, through the inbox: chat turns with and without lookups, and an
-  orchestrated request on a new question with all three Olympians completing
-  (27 tool calls, 64 seconds, about $0.35).
-- Failures met and fixed on the way: `--safe-mode` disabling the tool server, a
-  usage-limit notice misread as a model change, schema length caps rejecting sound
-  answers, and a model calling a nonexistent "submit" tool.
+## Earlier foundation retained from December 7–10
 
-## Known issues
+- Attributed shared preferences use the existing indexed vault reader. Source
+  changes/corrections invalidate stale context, exact reconciliation receipts
+  avoid duplicated history, and memory permissions fail closed. Other chats
+  are not automatically collected. General memory reads remain unchanged.
+- Source-preserving editorial retries retain the actual draft and tool receipts;
+  zero-tool empty replacements and complete loss of supporting items are rejected.
+  Recommendations are optional proposals, distinct from facts and operator tasks.
+- New saved briefing message IDs bind their generating run. Prior topic context
+  uses retained saved conversation briefs, not unpublished diagnostic runs.
+  Legacy matching requires unique exact prose. Multiple recent topic groups
+  retain older mentioned mail. This is context, not visibility receipts or
+  deterministic suppression. History supplies source references instead of old
+  generated headlines, including mixed mail/project advice. Original sources
+  remain available for interpretation. No saved chat is rewritten.
+- Settlements bind exact original retained user messages, preserving wording,
+  conditions, dates and source IDs. Paraphrases and assistant claims cannot become
+  user quotations. This establishes provenance, not semantic interpretation.
+- Default vault reads reach prose after metadata, retaining raw Unicode paging.
+  Mail reads now return bounded Unicode pages with message/revision-bound
+  continuations; stale and out-of-scope continuations refuse. A useful newsletter
+  passage was beyond the old silent cutoff and is now reachable on page two.
+- `recent_activity` provides current source-bound mail attention pointers;
+  original thread reads are required before treating generated leads as facts.
+  Internal self-check/approval diagnostics require `includeDiagnostics: true`.
+- Reuse shows a dated collapsed preview without a duplicate save or autoplay.
+  A failed refresh no longer displaces a valid completed brief within its original
+  twenty-minute window. Explicit New briefing still runs. Chat navigation
+  respects the latest selection; conversation updates do not rewrite settings.
+- Explicit refresh now preserves bounded full-brief intent through the real hook,
+  request record and native prompt. Relevant subjects can recur; settlements still
+  apply. Automatic opening remains optional-input-free. The same schema is shown
+  with support before speech; persisted JSON semantics are unchanged.
+- Olympians briefs have an explicit model selector: Opus 5.5 default, Sonnet 5.5
+  alternative. Only `briefing.claude-model.v1` is persisted; invalid values refuse
+  before starting. Other tasks retain their choices. Harness routing displays
+  Claude accurately. All subscription and credit gates remain in force.
+- Written brief details now load lazily from the exact generating run, requiring
+  matching saved prose before showing state, reasoning, suggestions and sources.
+  Expanding them is read-only: no inference, speech, save or duplicate brief.
+- Startup closes unfinished activity for interrupted model jobs, preserving the
+  original event history and existing terminal outcomes. Native restart verifies
+  idle rather than indefinitely running Situation discovery.
+- Gmail full-body pacing increased from 250 to 750 ms. Kevin reconnected
+  and chose to keep Testing. Its grant lifetime still applies.
+  Do not claim recurring reauthentication is solved.
 
-- Asking for Athena or Themis in the chat routes by fixed phrases
-  (`matchChatHandoff`), not by the model's judgment; a phrasing it does not know
-  stays ordinary chat. Never driven from the interface.
-- The Claude Code chat has the read-only tools; the Codex chat does
-  not, so it still cannot open notes. `/ask` remains the way to get a checked answer.
-- Hand-offs run one after another, never in parallel. A run cannot be cancelled.
-- The Claude usage reading from Olympus's runs needs a Claude Code CLI that reports
-  `unifiedWindows` utilization; an older CLI only records a window once it is spent.
-  The Codex reader has not been seen succeeding on Kevin's account.
-- The learned record for the briefing preference has empty evidence text.
-- The browser and visual suites hang on a mode switch in the cloud session, on
-  0.53 as well. They have not been run on the PC for this release.
-- 47 old branches remain on GitHub; a cloud session cannot delete them.
+See [briefing synthesis](BRIEFING-SYNTHESIS.md),
+[tools](OLYMPUS-TOOLS.md), [model routing](MODEL-ROUTING.md),
+[orientation plan](superpowers/plans/2026-12-07-brief-orientation.md).
 
-## Next steps
+## Quality and provenance
 
-1. Keep refining the brief against real ones: read each new brief in
-   `agent_runs` and compare it with Kevin's mail and notes.
-2. One chat hand-off in the installed app.
-3. Run the browser and visual suites on the PC.
-4. Give the Codex chat the same tools through its app-server.
-5. Decide whether `/ask` needs a button or an automatic choice.
-6. Retire the paid API routes. They are woven into the chat dispatch in
-   `assistant.rs`; `voice.rs` separately uses an OpenAI key for realtime speech,
-   which is not a reasoning route. This needs a session that can run the app.
-7. Codex and local models as skill engines; usage telemetry in the dock.
+Source checks and recovery from failed retries have improved. Early briefs
+were empty or transactional. Reliable editorial judgment is still unproven.
+No effort override is active. Keep spoken and editorial checks. Punctuation
+alone no longer triggers rewriting. Avoid assigning agent work to Kevin.
 
-## Open decisions
-
-- Kevin has not yet reviewed the vision document; the vault's project notes still
-  describe the earlier direction.
-- Whether "Ask Olympus" should hand off less eagerly: Zeus read the same notes
-  himself before handing them to Athena, so the request cost four runs.
-
-## Standing boundaries
-
-`Desktop/Projects/Olympus` is the only checkout; the former one is archived under
-`Documents/New project`. No paid API fallback. Sources and recommendations never
-grant authority. Olympus must be open and the PC awake for background work. Local
-qwen3 extraction and investigation remain unqualified. No mailbox mutation, live
-OAuth revoke, paid API call or private-vault push has occurred in this work.
+Original traces remain in local databases, app data and private reports.
+Keep private mail out of this repository. Use fresh bytes for shared memory
+reconciliation. Earlier vault records 0f594f59, a47af0a0 and a2bcc3a6 cover
+note provenance, discovery paging and project overview. Compact prompts,
+wider discovery and an extra auditor did not reliably improve judgment.
+The auditor stays off. The separate Situation discovery validation failure
+was not resolved by the harness updates.

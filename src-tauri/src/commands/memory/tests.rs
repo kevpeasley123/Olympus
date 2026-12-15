@@ -741,3 +741,91 @@ fn stale_learned_source_does_not_remove_unrelated_current_memory(){
     let sources=&memory.recall.as_ref().unwrap().sources;assert_eq!(sources.len(),1);assert_eq!(sources[0].record.id,"good-record");
     super::validate_learned(&db,&mut memory,true);assert!(memory.recall.unwrap().sources.is_empty());
 }
+
+#[test]
+fn orbit_excerpt_uses_only_one_current_nonexcluded_record() {
+    use super::orbit_excerpt::find;
+    let mut f = Fixture::new();
+    f.project("test", "Test");
+    let path = "08 - Daily Briefs/Sessions/Saved.md";
+    let body = session(
+        "saved",
+        "test",
+        "title: Private header",
+        "# Subheading\n\n- Use the short version in the morning.\n\nSecond paragraph.",
+    );
+    f.write(path, &body);
+    f.sync();
+    let rev = record::fingerprint(body.as_bytes());
+    let quote = find(&f.db, &f.vault, &rev).unwrap();
+    assert_eq!(quote.text, "Use the short version in the morning.");
+    assert!(!quote.truncated);
+    assert!(body
+        .lines()
+        .nth(quote.line - 1)
+        .unwrap()
+        .contains(&quote.text));
+    assert!(find(&f.db, &f.vault, path).is_none());
+    assert!(find(&f.db, &f.vault, &"0".repeat(64)).is_none());
+
+    // Edits before the index catches up fail closed, as do excluded updates.
+    let changed = session("saved", "test", "memory_exclude: true", "Not for display.");
+    f.write(path, &changed);
+    assert!(find(&f.db, &f.vault, &rev).is_none());
+    f.sync();
+    assert!(find(&f.db, &f.vault, &record::fingerprint(changed.as_bytes())).is_none());
+    f.write(path, &body);
+    f.write(
+        "08 - Daily Briefs/Sessions/Ambiguous.md",
+        &session("saved", "test", "title: Another", "Conflicting record."),
+    );
+    f.sync();
+    assert!(find(&f.db, &f.vault, &rev).is_none());
+
+    let provisional = session(
+        "uncertain",
+        "test",
+        "assertion_kind: provisional_inference",
+        "May or may not be true.",
+    );
+    f.write("08 - Daily Briefs/Sessions/Guess.md", &provisional);
+    f.sync();
+    assert!(find(
+        &f.db,
+        &f.vault,
+        &record::fingerprint(provisional.as_bytes())
+    )
+    .is_none());
+}
+
+#[test]
+fn orbit_excerpt_is_bounded_plain_source_with_a_line_number() {
+    use super::orbit_excerpt::passage;
+    let input = format!("---\r\ntitle: Hidden\r\n---\r\n# Title\r\n~~~rust\r\ncode\r\n~~~\r\n<!-- secret\r\nprivate\r\n-->\r\n\r\n- {}\r\n", "Ω".repeat(260));
+    let quote = passage(&input).unwrap();
+    assert_eq!(quote.line, 12);
+    assert_eq!(quote.text, "Ω".repeat(200));
+    assert!(quote.truncated);
+    assert!(passage("---\ntitle: No body\n---\n# Header only\n").is_none());
+    assert!(passage("---\ntitle: Test\n---\n~~~\nOnly code here.").is_none());
+    assert!(passage("---\ntitle: Test\n---\n<!--\nPrivate comment").is_none());
+}
+
+
+#[test]
+fn orbit_excerpt_prefers_whole_sentences_then_whole_words() {
+    use super::orbit_excerpt::passage;
+    let source = |line: &str| passage(&format!("---\ntitle: Test\n---\n- {line}")).unwrap();
+    let first = "The brief should mention what changed. Then ask “What comes next?”";
+    let quote = source(&format!("{first} {}", "Continue reading ".repeat(20)));
+    assert_eq!(quote.text, first);
+    assert!(quote.truncated);
+    assert_eq!(quote.line, 4);
+    let line = "Review version 1.2 with café visitors ".repeat(8);
+    let quote = source(&line);
+    assert!(quote.truncated && quote.text.chars().count() > 160);
+    assert!(line[quote.text.len()..].starts_with(' '));
+    let exact = "Ω".repeat(200);
+    assert!(!source(&exact).truncated);
+    assert_eq!(source(&format!("{exact} next")).text, exact);
+}

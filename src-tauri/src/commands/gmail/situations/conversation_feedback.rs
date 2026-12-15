@@ -52,16 +52,21 @@ fn intent(words: &str) -> Option<&'static str> {
         // Discourse markers alone do not identify a correction. Only bounded
         // assertions about an email detail qualify; requests and uncertainty
         // continue through ordinary chat without changing the current state.
-        let uncertain = [
-            " if ",
-            " could ",
-            " might ",
-            " maybe ",
-            " would ",
-            " suppose ",
-        ]
-        .iter()
-        .any(|part| clause.contains(part));
+        // Do not translate a hedge, condition or second request into a
+        // definite correction. Match words across punctuation (including
+        // "Friday—if") without confusing "May 12" with a modal verb.
+        let uncertain = clause.contains(['“', '”', ';', '…', '!'])
+            || clause.contains(". ")
+            || clause.split(|ch: char| !ch.is_alphanumeric()).any(|word| {
+                matches!(word,
+                    "if" | "unless" | "assuming" | "depending" | "provided" |
+                    "could" | "might" | "would" | "should" | "maybe" |
+                    "possibly" | "probably" | "perhaps" | "apparently" |
+                    "likely" | "tentative" | "tentatively" | "uncertain" |
+                    "suppose" | "think" | "guess" | "believe" | "suspect" |
+                    "or" | "and" | "but" | "please" | "check" | "confirm"
+                )
+            });
         let detail = [
             "deadline",
             "due date",
@@ -117,13 +122,7 @@ pub(crate) fn apply(
     }
     let tx = c.transaction().map_err(err)?;
     for key in ["chatMemory.learn", "chatMemory.use"] {
-        let preference: Option<String> = tx
-            .query_row("SELECT value FROM settings WHERE key=?1", [key], |r| {
-                r.get(0)
-            })
-            .optional()
-            .map_err(err)?;
-        if preference.as_deref() == Some("false") {
+        if !crate::commands::chat_memory::preference(&tx, key).map_err(err)? {
             return Ok(None);
         }
     }
@@ -140,13 +139,52 @@ pub(crate) fn apply(
     if let Some(receipt) = metadata.get("feedbackResult") {
         return Ok(Some(receipt.clone()));
     }
-    let previous:Option<(String,String,Option<String>,bool)>=tx.query_row("SELECT m.id,m.role,t.context_json,EXISTS(SELECT 1 FROM conversation_imports WHERE message_id=m.id) FROM conversation_messages m LEFT JOIN conversation_turn_context t ON t.message_id=m.id WHERE m.conversation_id=?1 AND m.rowid<?2 AND m.created_at>=datetime('now','-1 day') ORDER BY m.rowid DESC LIMIT 1",params![conversation_id,rowid],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional().map_err(err)?;
-    let Some((briefing_message_id, role, Some(raw), imported)) = previous else {
+    // Resolve adjacency before testing age. A backdated import still
+    // interrupts the conversation and must never expose an earlier question.
+    let previous: Option<(String, String, Option<String>, bool)> = tx.query_row(
+        "SELECT m.id, m.role, t.context_json,
+                EXISTS(SELECT 1 FROM conversation_imports WHERE message_id=m.id)
+         FROM conversation_messages m
+         LEFT JOIN conversation_turn_context t ON t.message_id=m.id
+         WHERE m.rowid=(SELECT max(rowid) FROM conversation_messages
+                        WHERE conversation_id=?1 AND rowid<?2)
+           AND m.created_at BETWEEN datetime('now','-1 day') AND datetime('now','+1 minute')",
+        params![conversation_id, rowid],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+    ).optional().map_err(err)?;
+    let Some((briefing_message_id, role, raw, imported)) = previous else {
         return Ok(None);
     };
-    if imported || role != "assistant" || raw.len() > 16000 {
+    if imported || role != "assistant" {
         return Ok(None);
     }
+    if briefing_message_id.starts_with(brief_feedback::PREFIX) {
+        // Never accept a renderer-supplied target on an Olympians brief.
+        // A short follow-up can refer to a different point, even with one
+        // cited email. Ask first, using no subject or excerpt from the inbox.
+        let Some(action) = intent(&words) else { return Ok(None) };
+        let Some(target) = brief_feedback::target(&tx,conversation_id,&briefing_message_id) else {
+            return Ok(None);
+        };
+        let source: Source = serde_json::from_value(target).map_err(err)?;
+        let question = if action == "handled" {
+            "Do you mean you handled the one email cited in that brief? I can clear its recommendation in Olympus. Your inbox will stay as it is."
+        } else {
+            "Does that correction apply to the one email cited in that brief? I can remember your wording for that thread."
+        };
+        let answer = result(question.into(), Some(Context {
+            kind:"clarification".into(), item_count:1, sources:vec![source],
+            pending_message_id: Some(message_id.into()),
+        }));
+        remember_result(&tx,message_id,&answer,&briefing_message_id)?;
+        tx.execute(
+            "UPDATE conversation_turn_context SET context_json=json_set(context_json,'$.pendingStatementHash',?2)
+             WHERE message_id=?1",params![message_id,brief_feedback::statement_hash(message_id,&words)]
+        ).map_err(err)?;
+        tx.commit().map_err(err)?;
+        return Ok(Some(answer));
+    }
+    let Some(raw) = raw.filter(|s| s.len() <= 16000) else { return Ok(None) };
     let previous: Value =
         serde_json::from_str(&raw).map_err(|_| "Conversation context is unreadable.")?;
     let Some(raw) = previous.get("feedback") else {
@@ -190,6 +228,17 @@ pub(crate) fn apply(
     let mut statement_id = message_id.to_string();
     let mut statement = words.clone();
     let mut chosen = None;
+    let harness = briefing_message_id.starts_with(brief_feedback::PREFIX);
+    if harness {
+        if context.kind != "clarification" || context.sources.len() != 1 ||
+            !matches!(normalized(&words).as_str(),"yes"|"yes, that email"|"yes that email"|"no") {
+            return Ok(None);
+        }
+        if normalized(&words) != "no" && brief_feedback::target(&tx,conversation_id,&briefing_message_id)
+            != Some(json!(context.sources[0])) {
+            return Ok(Some(result("That brief or its email has changed. I haven't applied anything. Please request a fresh brief.".into(),None)));
+        }
+    }
     if context.kind == "clarification" {
         if normalized(&words) == "no" {
             return Ok(Some(result(
@@ -226,6 +275,14 @@ pub(crate) fn apply(
             let Some(original) = original else {
                 return Ok(None);
             };
+            if harness {
+                let proof: Option<String> = tx.query_row(
+                    "SELECT json_extract(context_json,'$.pendingStatementHash') FROM conversation_turn_context WHERE message_id=?1",
+                    [id],|r|r.get(0)).optional().map_err(err)?.flatten();
+                if proof != Some(brief_feedback::statement_hash(id,&original)) {
+                    return Ok(Some(result("The wording changed before confirmation. I haven't applied anything.".into(),None)));
+                }
+            }
             statement_id = id.clone();
             statement = original;
         }
@@ -275,6 +332,19 @@ pub(crate) fn apply(
         return Ok(Some(result(content.into(), None)));
     }
     source.revision += 1;
+    if harness {
+        let content = if action == "handled" {
+            "I've marked that email as handled in Olympus. Your inbox is unchanged.".to_string()
+        } else {
+            format!("I've saved your correction for that email. {statement}")
+        };
+        // The confirmed change consumes this exact revision. Do not carry
+        // the target forward into another ambiguous follow-up.
+        let answer = result(content,None);
+        remember_result(&tx,message_id,&answer,&briefing_message_id)?;
+        tx.commit().map_err(err)?;
+        return Ok(Some(answer));
+    }
     let content = if action == "handled" {
         format!("I've recorded that you handled the email about {}. Its current recommendation is cleared; this doesn't mark a project task complete.",source.subject)
     } else {
@@ -313,21 +383,152 @@ mod tests {
     use super::*;
     fn message(c: &mut Connection, id: &str, role: &str, content: &str, feedback: Option<Value>) {
         let m = serde_json::from_value(
-            json!({"id":id,"role":role,"content":content,"timestamp":"12:00"}),
+            json!({"id":id,"role":role,"content":content,"timestamp":"12:00","feedback":feedback}),
         )
         .unwrap();
         crate::commands::persistence::store_messages(c, "chat", vec![m]).unwrap();
-        if let Some(feedback) = feedback {
-            c.execute(
-                "INSERT INTO conversation_turn_context VALUES(?1,?2)",
-                params![id, json!({"feedback":feedback}).to_string()],
-            )
-            .unwrap();
+        if feedback.is_some() {
+            // Round-trip the actual chat payload. Direct SQL would bypass
+            // the first-store checks and hide a dropped clarification.
+            let loaded = crate::commands::persistence::load_messages(c, Some("chat")).unwrap();
+            let saved = loaded.iter().find(|row| row.id == id).unwrap();
+            assert_eq!(saved.content, content);
+            assert_eq!(saved.feedback, feedback);
         }
     }
     fn context(signature: &str, count: usize) -> Value {
         json!({"kind":"brief","itemCount":count,"sources":[{"accountId":"fixture","threadId":"thread","signature":signature,"revision":0,"subject":"Enrollment"}]})
     }
+    const HARNESS_ID: &str = "conversation-briefing-skill-handoff";
+    const SPOKEN: &str = "The workshop has asked you to confirm enrollment.";
+
+    // Exercise the actual local tool shape, native settlement, first chat
+    // insert and follow-up. The chat client supplies no feedback target.
+    fn published(c: &mut Connection, scenario: &str) {
+        use crate::commands::{brief_chat_receipts, brief_mail_sources::SourceReads, skill_runner, tool_server};
+        let run = "skill-handoff";
+        skill_runner::begin(c,run,skill_runner::skill("opening-brief").unwrap(),"claude-code",None).unwrap();
+        if scenario != "diagnostic" {
+            brief_chat_receipts::request(c,run,if scenario=="other" {"other"} else {"chat"}).unwrap();
+        }
+        let args=json!({"thread_id":"thread"});
+        let reply=tool_server::handle(c,None,&json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+            "params":{"name":"read_mail_thread","arguments":args}})).unwrap();
+        assert_eq!(reply["result"]["isError"],false);
+        let mut reads=SourceReads::default();
+        reads.observe(&json!({"type":"assistant","message":{"content":[{"type":"tool_use","id":"read","name":"mcp__olympus__read_mail_thread","input":args}]}}));
+        reads.observe(&json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"read","content":reply["result"]["content"]}]}}));
+        let mut answer=json!({"brief":SPOKEN,"coverage":"One email and a project.","items":[
+            {"headline":"Enrollment","why":"A reply was requested.","actionNeeded":true,"sources":[{"tool":"read_mail_thread","reference":"thread","verified":true}]},
+            {"headline":"Workshop project","why":"There is also an unrelated project.","actionNeeded":false,"sources":[{"tool":"list_projects","reference":"projects"}]}
+        ]});
+        let refs=&mut answer["items"][0]["sources"];
+        match scenario {
+            "second" => refs.as_array_mut().unwrap().push(json!({"tool":"read_mail_thread","reference":"another-thread","verified":true})),
+            "unverified" => refs[0]["verified"]=json!(false),
+            "paged" => refs[0]["paged"]=json!(true),
+            "edited" => { c.execute("UPDATE gmail_messages SET fingerprint='changed'",[]).unwrap(); },
+            "disabled" => {c.execute("INSERT INTO settings(key,value) VALUES('chatMemory.learn','false')",[]).unwrap();},
+            _ => {}
+        }
+        let turn=skill_runner::Turn {text:answer.to_string(),model:"fixture".into(),called:["read_mail_thread".to_string()].into(),
+            tool_calls:1,seen:Default::default(),source_reads:reads,preference_context_used:false};
+        skill_runner::settle(c,run,Ok((answer,turn))).unwrap();
+        message(c,HARNESS_ID,"assistant",if scenario=="mismatch" {"Different wording."} else {SPOKEN},None);
+    }
+
+    fn confirm_question(c:&mut Connection, statement:&str) {
+        message(c,"statement","user",statement,None);
+        let question=apply(c,"chat","statement",false).unwrap().expect("expected a confirmation");
+        let text=question["content"].as_str().unwrap();
+        assert!(text.contains("one email") && !text.contains("Purchase") && !text.contains("enrollment"));
+        assert_eq!(learning::stored_revision(c,"fixture","thread").unwrap(),0);
+        message(c,"question","assistant",text,Some(question["feedback"].clone()));
+    }
+
+    #[test]
+    fn saved_olympians_feedback_requires_confirmation_and_never_reissues_the_change() {
+        for classified in [true,false] {
+            let (db,sig)=super::super::learning_tests::fixture();
+            let mut c=db.0.lock().unwrap();
+            if !classified {c.execute("DELETE FROM communication_situation_sources",[]).unwrap();}
+            published(&mut c,"normal");
+            let proof:String=c.query_row("SELECT detail FROM expectation_checks WHERE check_id='brief.feedback-target'",[],|r|r.get(0)).unwrap();
+            assert_eq!(proof.len(),64);
+            assert!(proof.bytes().all(|ch|ch.is_ascii_hexdigit()));
+            let text="Actually, the deadline is Friday, not Thursday.";
+            confirm_question(&mut c,text);
+            message(&mut c,"yes","user","Yes, that email.",None);
+            let answer=apply(&mut c,"chat","yes",false).unwrap().unwrap();
+            assert!(answer["content"].as_str().unwrap().contains(text));
+            assert_eq!(apply(&mut c,"chat","yes",false).unwrap(),Some(answer));
+            assert_eq!(learning::stored_revision(&c,"fixture","thread").unwrap(),1);
+            let saved=learning::briefing_resolutions(&c,"fixture",&["thread".into()]).unwrap();
+            assert_eq!(saved[0]["correction"],text);
+            if classified {
+                let checked = crate::commands::tool_server::handle(&c,None,&json!({
+                    "jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"recent_activity","arguments":{}}
+                })).unwrap();
+                let recent:Value=serde_json::from_str(checked["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+                assert_eq!(recent["mailAttention"]["items"][0]["operatorCorrection"],text);
+                assert_eq!(recent["mailAttention"]["items"][0]["requiresThreadRead"],true);
+            }
+            assert_eq!(thread_signatures(&c,&account(&c).unwrap()).unwrap()["thread"].0,sig);
+        }
+    }
+
+    #[test]
+    fn stale_or_unconfirmed_olympians_feedback_has_no_effect() {
+        for scenario in ["declined","new_mail","changed_brief","changed_statement","different_question","disabled","temporary"] {
+            let (db,_)=super::super::learning_tests::fixture();
+            let mut c=db.0.lock().unwrap();
+            published(&mut c,"normal");
+            confirm_question(&mut c,"I already handled that.");
+            match scenario {
+                "new_mail"=>{c.execute("INSERT INTO gmail_messages SELECT account_id,'new-reply',thread_id,internal_date+1,1,1,'new-reply',snapshot_json FROM gmail_messages WHERE id='thread'",[]).unwrap();},
+                "changed_statement"=>{c.execute("UPDATE conversation_messages SET content='Actually, the deadline is Monday.' WHERE id='statement'",[]).unwrap();},
+                "changed_brief"=>{c.execute("UPDATE conversation_messages SET content='edited' WHERE id=?1",[HARNESS_ID]).unwrap();},
+                "different_question"=>{c.execute("UPDATE conversation_messages SET content='A different question' WHERE id='question'",[]).unwrap();},
+                "disabled"=>{c.execute("INSERT INTO settings(key,value) VALUES('chatMemory.use','false')",[]).unwrap();},
+                _=>{}
+            }
+            message(&mut c,"selection","user",if scenario=="declined"{"No."}else{"Yes."},None);
+            let answer=apply(&mut c,"chat","selection",scenario=="temporary").unwrap();
+            if matches!(scenario,"new_mail"|"changed_brief"|"changed_statement") { assert!(answer.unwrap()["content"].as_str().unwrap().contains("changed")); }
+            assert_eq!(learning::stored_revision(&c,"fixture","thread").unwrap(),0,"{scenario}");
+        }
+    }
+
+    #[test]
+    fn confirmed_handling_clears_the_recommendation_only() {
+        let (db,_) = super::super::learning_tests::fixture();
+        let mut c = db.0.lock().unwrap();
+        published(&mut c,"normal");
+        let before:String=c.query_row("SELECT snapshot_json FROM gmail_messages WHERE id='thread'",[],|r|r.get(0)).unwrap();
+        assert_eq!(briefing_attention(&c).unwrap()["items"].as_array().unwrap().len(),1);
+        confirm_question(&mut c,"I handled that.");
+        message(&mut c,"yes","user","Yes.",None);
+        let answer=apply(&mut c,"chat","yes",false).unwrap().unwrap();
+        assert!(answer["content"].as_str().unwrap().contains("inbox is unchanged"));
+        assert!(briefing_attention(&c).unwrap()["items"].as_array().unwrap().is_empty());
+        assert_eq!(c.query_row("SELECT snapshot_json FROM gmail_messages WHERE id='thread'",[],|r|r.get::<_,String>(0)).unwrap(),before);
+    }
+
+    #[test]
+    fn a_client_supplied_target_cannot_bypass_native_olympians_binding() {
+        for scenario in ["diagnostic","other","disabled","edited","mismatch","second","unverified","paged"] {
+            let (db,sig)=super::super::learning_tests::fixture();
+            let mut c=db.0.lock().unwrap();
+            published(&mut c,scenario);
+            c.execute("DELETE FROM settings WHERE key='chatMemory.learn'",[]).unwrap();
+            c.execute("INSERT INTO conversation_turn_context VALUES(?1,?2)",
+                params![HARNESS_ID,json!({"feedback":context(&sig,1)}).to_string()]).unwrap();
+            message(&mut c,"statement","user","I handled that.",None);
+            assert!(apply(&mut c,"chat","statement",false).unwrap().is_none(),"{scenario}");
+            assert_eq!(learning::stored_revision(&c,"fixture","thread").unwrap(),0);
+        }
+    }
+
     #[test]
     fn ordinary_handled_statement_changes_attention_once_with_provenance() {
         let (db, sig) = super::super::learning_tests::fixture();
@@ -366,6 +567,16 @@ mod tests {
             "Actually, is the deadline Friday",
             "Actually, if the deadline is Friday, we could wait.",
             "Actually, the deadline is Friday if they approve.",
+            "Actually, the deadline is probably Friday.",
+            "Actually, the deadline is Friday, I think.",
+            "Actually, the deadline is Friday unless the office closes.",
+            "Actually, the status is pending approval, I guess.",
+            "Correction: the meeting was Thursday, maybe.",
+            "Actually, the meeting is Friday. Can you check that for me",
+            "Actually, the deadline is Friday and please update my calendar.",
+            "Actually, the deadline is Friday—if the office confirms.",
+            "Actually, the deadline is Friday… or Thursday.",
+            "Actually, the sender is “maybe an automated alert”.",
             "Correction: can you tell me about Helios",
         ] {
             let (db, sig) = super::super::learning_tests::fixture();
@@ -490,6 +701,18 @@ mod tests {
         );
     }
     #[test]
+    fn definite_corrections_keep_dates_times_and_negation() {
+        for line in [
+            "Actually, the meeting is May 12.",
+            "Correction: the amount is $49.50.",
+            "Actually, the appointment was at 9:30, not 9:00.",
+            "That's not right: the status is pending.",
+            "Actually, the deadline is Friday, not Thursday.",
+        ] {
+            assert_eq!(intent(line), Some("corrected"), "{line}");
+        }
+    }
+    #[test]
     fn correction_preserves_operator_words_over_generated_recommendation() {
         let (db, sig) = super::super::learning_tests::fixture();
         let mut c = db.0.lock().unwrap();
@@ -545,6 +768,24 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn old_import_between_confirmation_and_yes_never_selects_an_earlier_turn() {
+        let (db, _) = super::super::learning_tests::fixture();
+        let mut c = db.0.lock().unwrap();
+        published(&mut c, "normal");
+        confirm_question(&mut c, "I already handled that.");
+        message(&mut c, "import", "assistant", "Unrelated earlier discussion", None);
+        c.execute("INSERT INTO conversation_imports(message_id) VALUES('import')", []).unwrap();
+        c.execute(
+            "UPDATE conversation_messages SET created_at=datetime('now','-3 days') WHERE id='import'",
+            [],
+        ).unwrap();
+        message(&mut c, "yes", "user", "Yes.", None);
+        let answer = apply(&mut c, "chat", "yes", false).unwrap();
+        assert_eq!(learning::stored_revision(&c, "fixture", "thread").unwrap(), 0);
+        assert!(answer.is_none());
+    }
+
     #[test]
     fn attached_or_imported_intervening_context_cannot_reuse_an_older_brief() {
         for attachment in [true, false] {

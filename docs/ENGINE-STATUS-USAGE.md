@@ -20,7 +20,12 @@ The reusable standalone widget retains its compact width. Expand opens a dark gl
 balances alongside allowance bars when supplied. Tooltips preserve provenance and
 observation time; historical data remains explicitly stale. The expanded view names all supplied windows, their units, periods and reset dates. Reported percentage allowances use remaining bars and rings. Currency balances display actual currency; credits retain their unit. A balance alone never supplies a percentage denominator.
 
-Unknown allowances render neutral dashes without empty progress tracks or numeric accessibility values. Disconnected, unsupported, loading and failed states are distinct. Failed checks may retain a supplied last-known snapshot, explicitly labelled stale. Readings older than five minutes are marked stale. Source, scope, observation time and any supplied YTD values live in the expanded view. Refresh reads supported sources explicitly; no trends, plan names, unlimited allowances or service quotas are invented.
+Unknown allowances render neutral dashes without empty progress tracks or numeric accessibility values. Disconnected, unsupported, loading and failed states are distinct. Failed checks may retain a supplied last-known snapshot, explicitly labelled stale. Readings older than five minutes are marked stale. Source, scope, observation time and any supplied YTD values live in the expanded view. Refresh reads supported sources explicitly. No trends, plan names, unlimited allowances or service quotas are invented.
+
+The Command dock keeps readings and pending reads in window memory across
+workspace changes. Automatic polling pauses outside Command and when the
+document is hidden. Returning checks only overdue readings. A full refresh
+also covers Claude's local reading. Manual Refresh remains available.
 
 Production starts with unknown values. Since 0.65.0 the desktop app reads on open and every ten minutes (Claude's local file every minute, without a spinner), and Refresh reads at once. Since 0.66.0 tiles carry no status line unless a check failed, and a reading's bar keeps a visible sliver even at 0%; no reader starts a model turn. Test harnesses read only on Refresh; populated test harnesses use only synthetic data. Existing Voice usage remains a separate current-app-run ledger.
 

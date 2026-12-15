@@ -4,7 +4,7 @@ import { isTauriRuntime } from "./launcher";
 import { briefingTurnContent, isBriefing, modelHistory } from "./conversationHistory";
 import type { ConversationMessage, OlympusSettings, TrackedProject } from "../types";
 import { turnText } from "./turnAttachment";
-import {requireConversationProvider,selectedClaudeModel} from "./conversationProvider";
+import {requireConversationProvider,selectedClaudeModel,selectedCodexModel} from "./conversationProvider";
 
 /**
  * An app-level statement about how the turn ended. Never model prose — it is
@@ -61,7 +61,7 @@ export async function requestAssistantReply(
   settings: OlympusSettings,
   projects: TrackedProject[],
   onEvent?: (event: AssistantStreamEvent) => void,
-  options?: {engineChoice?: import("./conversationProvider").ConversationChoice | null; requestId?: string; capability?: import("./modelRouting").ModelCapability; voiceDepth?: import("./voiceContract").VoiceDepth; commandBoard?: unknown; temporary?: boolean; conversationId?: string}
+  options?: {requestedSkill?:import("../types").RequestedSkill; onDispatched?: () => void; engineChoice?: import("./conversationProvider").ConversationChoice | null; requestId?: string; capability?: import("./modelRouting").ModelCapability; voiceDepth?: import("./voiceContract").VoiceDepth; commandBoard?: unknown; temporary?: boolean; conversationId?: string}
 ): Promise<AssistantReply> {
   if (!isTauriRuntime()) {
     throw new Error(
@@ -88,14 +88,22 @@ export async function requestAssistantReply(
   const assessmentProjectId=history[history.length-1]?.attachment?.projectId;
   const contextProjects=assessmentProjectId?projects.filter(project=>project.id===assessmentProjectId):projects;
   const task=[...turns].reverse().find(t=>t.role==="user")?.content??"";
-  const skillApprovalId=provider === "legacy-api" ? await requestSkillReview(task,options?.capability??"PRIMARY",requestId) : undefined;
-  const reply = await invoke<AssistantReply>("send_assistant_message", {
+  // Freeze the route before awaiting review. The operator can switch models
+  // while the dialog is open. Only their own words can trigger a suggestion.
+  const claudeModel=provider==="claude-code" ? options?.engineChoice?.claudeModel ?? selectedClaudeModel() : undefined;
+  const codexModel=provider==="codex" ? options?.engineChoice?.codexModel ?? selectedCodexModel() : undefined;
+  const intent=[...history].reverse().find(m=>m.role==="user")?.content??"";
+  if(options?.requestedSkill&&(options.temporary||!intent.trim()))throw Error("Choose a skill for a saved chat request.");
+  const skillApprovalId=options?.temporary||!intent.trim() ? undefined :
+    await requestSkillReview(task,options?.capability??"PRIMARY",requestId,provider,claudeModel,intent,codexModel,options?.requestedSkill);
+  const dispatched = invoke<AssistantReply>("send_assistant_message", {
     history: turns,
     requestId,
     onEvent: channel,
     context: {
       conversationProvider: provider,
-      claudeModel: provider === "claude-code" ? options?.engineChoice?.claudeModel ?? selectedClaudeModel() : undefined,
+      claudeModel,
+      codexModel,
       skillApprovalId,
       // Only this conversation's operator words and explicit project attachment
       // establish recall scope. Source-body text cannot name the active project.
@@ -120,6 +128,8 @@ export async function requestAssistantReply(
       }))
     }
   });
+  options?.onDispatched?.();
+  const reply = await dispatched;
   // Subscription engines return text only; with Auto Speak on, the opening of
   // that text becomes the spoken reply.
   if (provider !== "legacy-api" && options?.voiceDepth && !reply.voice && reply.content.trim()) {
@@ -132,13 +142,16 @@ const SPOKEN_LIMIT: Record<import("./voiceContract").VoiceDepth, number> = {SHOR
 /** Plain sentences from the start of a written reply, cut at a sentence end. */
 export function spokenExcerpt(content: string, depth: import("./voiceContract").VoiceDepth): string {
   const plain = content
-    .replace(/```[\s\S]*?```/g, " ")
+    // A stream can end without a closing fence. Never narrate its raw payload.
+    .replace(/(```|~~~)[\s\S]*?(?:\1|$)/g, " ")
     .replace(/`([^`]*)`/g, "$1")
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/^\s{0,3}(#{1,6}|[-*+]|\d+[.)])\s+/gm, "")
     .replace(/[*_~>|]/g, "")
     .replace(/\s+/g, " ")
     .trim();
+  if(!plain&&/(?:```|~~~)olympus-(?:scene|table)\b/i.test(content))
+    return "The reply contains data you can review on screen.";
   const limit = SPOKEN_LIMIT[depth];
   if (plain.length <= limit) return plain;
   const cut = plain.slice(0, limit);

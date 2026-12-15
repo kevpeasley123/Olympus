@@ -67,7 +67,7 @@ diffuseColor.rgb=surface*(.83+detail*.3);
       if(!inspecting)record.elapsed+=delta;
       const a=record.orbit.phase+record.elapsed*Math.PI*2/record.orbit.period;
       record.group.position.set(Math.cos(a)*record.orbit.radius,Math.sin(a)*record.orbit.radius,0).applyQuaternion(record.tilt);
-      record.body.rotation.y=record.elapsed*.012;
+      record.body.rotation.y=record.elapsed*.006;
       record.halo.quaternion.copy(camera.quaternion);
       if(record.target){
         projection.copy(record.group.position).project(camera);

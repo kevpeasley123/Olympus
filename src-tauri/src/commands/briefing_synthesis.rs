@@ -5,6 +5,10 @@ use std::{collections::HashSet, future::Future};
 use super::{models, persistence::Db, subscription_jobs};
 #[path="briefing_native_evidence.rs"]
 pub mod native_evidence;
+
+pub(super) fn selected_workflow(connection: &rusqlite::Connection) -> Result<String, String> {
+    Ok(native_evidence::investigator::config(connection)?.workflow)
+}
 #[path="briefing_context_selection.rs"]
 pub mod context_selection;
 #[path="briefing_local_format.rs"]

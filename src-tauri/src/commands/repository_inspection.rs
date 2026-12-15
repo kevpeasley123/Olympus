@@ -206,16 +206,30 @@ mod tests {
         let root=PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().canonicalize().unwrap();
         let channel=tauri::ipc::Channel::new(|_|Ok(()));
         let runtime=tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        // The bounded, sorted inventory may end before nested panels in a
+        // larger checkout. Use a stable top-level source and verify the
+        // excerpt against the actual bytes, without relaxing the cap.
+        let source=fs::read_to_string(root.join("src/App.tsx")).unwrap();
         let mut calls=0;
         let result=runtime.block_on(gather(&root,"Olympus","Inspect project layout",&channel,|input,_|{
             calls+=1;
             assert_eq!(input["remainingReads"],4-calls);
-            std::future::ready(Ok(r#"{"action":"read","file":"src/components/panels/projects.css","start_line":1}"#.to_string()))
+            let files=input["files"].as_array().unwrap();
+            assert!(files.len()<=MAX_FILES&&files.iter().any(|file|file=="src/App.tsx"));
+            std::future::ready(Ok(r#"{"action":"read","file":"src/App.tsx","start_line":1}"#.to_string()))
         })).unwrap();
         assert_eq!(calls,3);
         let result:Value=serde_json::from_str(&result).unwrap();
         assert_eq!(result["evidence"].as_array().unwrap().len(),3);
-        assert!(result["evidence"][0]["excerpt"].as_str().unwrap().contains("project-command"));
+        for evidence in result["evidence"].as_array().unwrap(){
+            let excerpt=evidence["excerpt"].as_str().unwrap();
+            assert!(excerpt.len()>100);
+            assert_eq!(evidence["file"],"src/App.tsx");
+            let count=excerpt.lines().count();
+            assert_eq!(evidence["endLine"],count);
+            let numbered=source.lines().take(count).enumerate().map(|(i,line)|format!("{}: {}\n",i+1,line)).collect::<String>();
+            assert_eq!(excerpt,numbered);
+        }
         let failure=runtime.block_on(gather(&root,"Olympus","Inspect",&channel,|_,_|std::future::ready(Err("provider unavailable".into()))));
         assert_eq!(failure.unwrap_err(),"provider unavailable");
     }

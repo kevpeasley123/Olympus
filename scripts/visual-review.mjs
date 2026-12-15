@@ -160,7 +160,16 @@ function inspectPage({ scenario, tolerance }) {
     const text = element.textContent.trim().slice(0, 60);
     if (horizontal && !clamp) fail("text-not-clipped", `"${text}" is clipped (${element.className || element.tagName})`);
     else if (horizontal && clamp) clamped++;
-    const scroller = element.closest(".console-viewport, .console-idle, .active-mission-list, .armory-dialog, .armory-agent-list");
+    let scroller = element.closest(".console-viewport, .console-idle, .active-mission-list, .armory-dialog, .armory-agent-list");
+    // The sidebar is independently scrollable. Require offscreen rows to
+    // fit horizontally and to be reachable within the actual scroll range.
+    const deck = !scroller && element.closest(".olympus-armory.activity-deck");
+    if (deck && /^(auto|scroll)$/.test(getComputedStyle(deck).overflowY) && deck.scrollHeight > deck.clientHeight) {
+      const box = deck.getBoundingClientRect();
+      const bottom = rect.bottom - box.top + deck.scrollTop;
+      if (inside(box, viewport, 1) && rect.left >= box.left-1 && rect.right <= box.right+1
+        && bottom <= deck.scrollHeight+1 && rect.top - box.top + deck.scrollTop >= -1) scroller = deck;
+    }
     if (!scroller && !inside(rect, viewport, 1)) fail("text-in-viewport", `"${text}" is outside the viewport`);
     if (scroller && scroller.scrollTop === 0) { const sbox = scroller.getBoundingClientRect(); if (rect.top < sbox.top - 1 && rect.bottom > sbox.top) fail("text-reachable", `"${text}" is cut off above its scroll container`); }
   }

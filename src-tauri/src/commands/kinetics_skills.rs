@@ -100,7 +100,7 @@ mod tests {
          include_str!("../../../scripts/fixtures/kinetics/feedback-and-state-skills.md"),
          include_str!("../../../scripts/fixtures/kinetics/surface-and-motion-skills.md")]
         .iter().zip(CATALOG.iter()).enumerate().map(|(i,(text,c))| ResourceSkill {
-            id:format!("fixture-{i}"),name:c.name.clone(),instructions:text.to_string(),created_at:"test".into()
+            revision:1,id:format!("fixture-{i}"),name:c.name.clone(),instructions:text.to_string(),created_at:"test".into(),profile:None
         }).collect()
     }
     #[test]

@@ -2,9 +2,10 @@
 .mission-planet-target{position:absolute;width:32px;height:32px;transform:translate(-50%,-50%);border:0;background:transparent;color:#cfe7f4;padding:0;border-radius:50%;pointer-events:auto;cursor:pointer;--mission-color:#72c7df}
 [data-tone="amber"]{--mission-color:#e8bd74}[data-tone="warning"]{--mission-color:#c48477}
 .mission-planet-target:focus-visible{outline:1px solid #edcc8c;outline-offset:5px}
-/* Occlusion hides the planet affordance, never its tracking label. */
+/* Labels belong to the pointed or keyboard-focused mission only. */
 .mission-planet-target[data-occluded="true"]{pointer-events:none}
-.mission-planet-target[data-occluded="true"] .mission-planet-label{pointer-events:auto}
+.mission-planet-target:not(:hover,:focus-visible) .mission-planet-label{visibility:hidden}
+.mission-planet-target .mission-planet-label{pointer-events:none}
 .mission-planet-target[data-occluded="true"]::after{visibility:hidden}
 .mission-planet-target[data-occluded="true"]:focus-visible{outline:none}
 .mission-planet-target[data-occluded="true"]:focus-visible .mission-planet-label{outline:1px solid #edcc8c;outline-offset:5px;border-radius:4px}

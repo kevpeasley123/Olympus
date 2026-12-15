@@ -125,7 +125,10 @@ export interface TurnAttachment {
 }
 
 /** What a send carries besides the operator's words. */
+export interface RequestedSkill { id:string; revision:number }
 export interface TurnContext {
+  /** Ephemeral review selection. Never part of chat history. */
+  requestedSkill?: RequestedSkill;
   attachment?: TurnAttachment;
   scope?: TurnScope;
 }

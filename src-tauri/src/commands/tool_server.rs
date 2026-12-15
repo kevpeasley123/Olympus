@@ -36,18 +36,18 @@ fn definitions() -> Value {
     json!([
         {"name": "search_mail", "description": "Search Kevin's locally cached Gmail. Returns short excerpts with sender, subject, date and thread id. Read-only.",
          "inputSchema": text("query", "Words to look for in recent mail")},
-        {"name": "read_mail_thread", "description": "Read the messages of one cached mail thread by the thread id a search returned. Read-only.",
-         "inputSchema": text("thread_id", "A thread id from search_mail")},
+        {"name": "read_mail_thread", "description": "Read up to 20 cached messages of one thread. Each cleanText body is a bounded page, not necessarily the full message. If nextRead is an object, pass that object as the arguments to continue that message; null means its body is complete. A changed source requires restarting from its first page. Read-only.",
+         "inputSchema": {"type":"object","properties":{"thread_id":{"type":"string","description":"A thread id from search_mail or recent_activity"},"message_id":{"type":"string","description":"The exact message id supplied by nextRead"},"from":{"type":"integer","minimum":0,"description":"Body character offset supplied by nextRead"},"expected_fingerprint":{"type":"string","description":"Source revision supplied by nextRead"}},"required":["thread_id"],"additionalProperties":false}},
         {"name": "recall_memory", "description": "Find what Olympus has learned from past conversations. Returns matching source-backed records with their vault file paths. Learned memory is lower authority than Kevin's own notes.",
          "inputSchema": text("query", "The topic to recall")},
         {"name": "search_vault", "description": "Find notes in Kevin's Obsidian vault by words in their name or text. Returns paths and a short excerpt. Read-only.",
          "inputSchema": text("query", "Words to look for")},
-        {"name": "read_vault_note", "description": "Read one Markdown note from the vault by its vault-relative path. A long note comes in parts: when the answer's `nextFrom` is a number, call again with that number as `from` to read on; `nextFrom` null means you have reached the end. Read-only.",
-         "inputSchema": {"type": "object", "properties": {"path": {"type": "string", "description": "Vault-relative path ending in .md"}, "from": {"type": "integer", "minimum": 0, "description": "Where to start, in characters. Omit for the beginning; otherwise the `nextFrom` of the previous part."}}, "required": ["path"], "additionalProperties": false}},
+        {"name": "read_vault_note", "description": "Read one Markdown note from the vault by its vault-relative path. By default starts at the prose after YAML metadata. Pass from=0 to include metadata. A long note comes in parts: when `nextFrom` is a number, call again with that number as `from`; null means the end. All offsets refer to characters in the original file. Read-only.",
+         "inputSchema": {"type": "object", "properties": {"path": {"type": "string", "description": "Vault-relative path ending in .md"}, "from": {"type": "integer", "minimum": 0, "description": "Original-file character offset. Omit to start at prose; use 0 for metadata or nextFrom to continue."}}, "required": ["path"], "additionalProperties": false}},
         {"name": "list_projects", "description": "List the projects on Kevin's Olympus dashboard with their status, vision and recorded next step. Read-only.",
          "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false}},
-        {"name": "recent_activity", "description": "What has changed lately across Kevin's mail, ongoing mail situations, vault notes, chats with Olympus and open tasks, newest first, with the state of the Gmail connection. The place to start when asked what is new. Each entry is a pointer: read the thread or note before relying on it. Read-only.",
-         "inputSchema": {"type": "object", "properties": {"days": {"type": "integer", "minimum": 1, "maximum": 14, "description": "How far back to look. Default 3."}}, "additionalProperties": false}}
+        {"name": "recent_activity", "description": "What has changed lately across Kevin's mail, ongoing mail situations, vault notes, chats with Olympus and open tasks, with Gmail connection status. mailAttention contains current source-bound attention candidates and thread IDs; investigate these requests before deciding mail is quiet. Generated suggestions are leads, not verified facts. Read the actual thread or note before relying on it. The mail list is one page: mailCoverage reports more results and nextCall arguments. Read-only and bounded, not a complete review.",
+         "inputSchema": {"type": "object", "properties": {"days": {"type": "integer", "minimum": 1, "maximum": 14, "description": "How far back to look. Default 3."}, "mailOffset": {"type":"integer","minimum":0,"maximum":1000,"description":"Offset from mailCoverage.nextCall to continue the live mail list. Default zero. Sync may move rows between pages."}, "includeDiagnostics": {"type": "boolean", "description": "Include internal Olympus self-check and approval diagnostics only for an explicit operational investigation. Default false; everyday briefs focus on personal/project context."}}, "additionalProperties": false}}
     ])
 }
 
@@ -82,7 +82,46 @@ fn terms(query: &str) -> Vec<String> {
     words
 }
 
+/// Expose only bounded declared dates, never treating note creation as event time.
+fn mail_received_clock(milliseconds: i64) -> Value {
+    let Some(utc) = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(milliseconds) else { return Value::Null };
+    let local = utc.with_timezone(&chrono::Local);
+    json!({"utc":utc.to_rfc3339(),"utcWeekday":utc.format("%A").to_string(),
+        "local":local.to_rfc3339(),"localWeekday":local.format("%A").to_string(),
+        "meaning":"Provider received timestamp, shown in UTC and this PC's local timezone. Not the time of events or deadlines described in the body."})
+}
+
+fn note_provenance(text: &str) -> Value {
+    let metadata: Option<serde_yaml::Value> = (note_body(text).len() < text.len())
+        .then(|| super::pantheon::split_frontmatter(text)).flatten()
+        .filter(|(front, _)| front.len() <= 32_768)
+        .and_then(|(front, _)| serde_yaml::from_str(front).ok());
+    let date = |key: &str| metadata.as_ref().and_then(|m| m.get(key)).and_then(serde_yaml::Value::as_str)
+        .filter(|s| s.len() <= 64 && (chrono::DateTime::parse_from_rfc3339(s).is_ok()
+            || (s.len() == 10 && chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").is_ok())))
+        .map(str::to_owned);
+    json!({"sourceDate":date("source_date"),"observedAt":date("observed_at"),
+        "recordedAt":date("recorded_at"),"reviewedAt":date("reviewed"),
+        "meaning":"Dates are metadata declared by the note. Null means unknown or invalid. Recorded/reviewed dates concern the note, not when its described events happened; do not infer event dates from them or the filename."})
+}
+
+/// Only complete delimiter lines identify metadata. Unclosed or lookalike
+/// prefixes remain prose; returning a slice preserves original-file offsets.
+fn note_body(text: &str) -> &str {
+    let without_bom = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let mut lines = without_bom.split_inclusive('\n');
+    let Some(first) = lines.next() else { return text };
+    if first.trim_end_matches(['\r', '\n']) != "---" { return text }
+    let mut offset = text.len() - without_bom.len() + first.len();
+    for line in lines {
+        offset += line.len();
+        if line.trim_end_matches(['\r', '\n']) == "---" { return &text[offset..] }
+    }
+    text
+}
+
 fn excerpt(text: &str, terms: &[String]) -> String {
+    let text = note_body(text);
     let lower = text.to_lowercase();
     let at = terms.iter().filter_map(|term| lower.find(term.as_str())).min().unwrap_or(0);
     // `to_lowercase` can change byte lengths; fall back to the start when the offset is not a boundary here.
@@ -181,7 +220,7 @@ fn email_analysis(connection: &Connection) -> Value {
 
 /// What changed in the last `days` days, as pointers into the other tools. Counts and
 /// dates come from the stores themselves; nothing here is summarised or judged.
-fn recent_activity(connection: &Connection, vault: Option<&Path>, days: i64) -> Value {
+fn recent_activity(connection: &Connection, vault: Option<&Path>, days: i64, include_diagnostics: bool, mail_offset: usize) -> Value {
     let since = format!("-{days} days");
     let connection_state = rows(
         connection,
@@ -190,15 +229,24 @@ fn recent_activity(connection: &Connection, vault: Option<&Path>, days: i64) -> 
         &since,
         &["status", "lastSuccessfulSync", "lastError", "newestCachedMessage"],
     );
-    let mail = rows(
+    let mut mail = rows(
         connection,
-        "SELECT thread_id, json_extract(snapshot_json, '$.sender'), json_extract(snapshot_json, '$.subject'), strftime('%Y-%m-%dT%H:%M:%SZ', internal_date / 1000, 'unixepoch') \
+        &format!("SELECT thread_id, json_extract(snapshot_json, '$.sender'), json_extract(snapshot_json, '$.subject'), strftime('%Y-%m-%dT%H:%M:%SZ', internal_date / 1000, 'unixepoch') \
          FROM gmail_messages WHERE available = 1 AND in_scope = 1 AND internal_date >= CAST(strftime('%s', 'now', ?1) AS INTEGER) * 1000 \
            AND coalesce(json_extract(snapshot_json, '$.labels'), '') NOT LIKE '%CATEGORY_PROMOTIONS%' \
-         ORDER BY internal_date DESC LIMIT 15",
+         ORDER BY internal_date DESC, id DESC LIMIT 16 OFFSET {}", mail_offset.min(1000)),
         &since,
         &["threadId", "from", "subject", "receivedAt"],
     );
+    let mail_coverage = if let Some(messages) = mail.as_array_mut() {
+        let has_more = messages.len() > 15;
+        messages.truncate(15);
+        let next_offset = mail_offset.min(1000) + messages.len();
+        json!({"offset":mail_offset.min(1000),"returned":messages.len(),"hasMore":has_more,
+            "nextCall":if has_more && next_offset <= 1000 {json!({"days":days,"mailOffset":next_offset})} else {Value::Null},
+            "limitReached":has_more && next_offset > 1000,
+            "coverage":"One page of cached non-promotional messages, possibly several in one thread. Sync may move rows between live pages. Read original threads before using their contents."})
+    } else { json!({"unavailable":true}) };
     let situations = rows(
         connection,
         "SELECT title, state, updated_at FROM communication_situations WHERE state IN ('active', 'emerging') AND ?1 IS NOT NULL ORDER BY updated_at DESC LIMIT 10",
@@ -241,9 +289,11 @@ fn recent_activity(connection: &Connection, vault: Option<&Path>, days: i64) -> 
         "now": chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
         "lookedBackDays": days,
         // The copy of Olympus answering this call, so a note that says "not installed yet" can be checked against what is running.
-        "thisOlympus": {"version": env!("CARGO_PKG_VERSION"), "build": if cfg!(debug_assertions) { "development build" } else { "installed release" }, "emailAnalysis": email_analysis(connection), "selfCheck": super::schedules::findings_for_brief(connection)},
+        "thisOlympus": {"version": env!("CARGO_PKG_VERSION"), "build": if cfg!(debug_assertions) { "development build" } else { "installed release" }, "emailAnalysis": email_analysis(connection), "selfCheck": if include_diagnostics { super::schedules::findings_for_brief(connection) } else { Value::Null }},
         "gmailConnection": connection_state,
         "mail": mail,
+        "mailCoverage": mail_coverage,
+        "mailAttention": super::gmail::situations::briefing_attention(connection).unwrap_or_else(|_| json!({"unavailable": true})),
         "mailSituations": situations,
         "vaultNotes": notes,
         "chatsWithOlympus": chats,
@@ -297,8 +347,44 @@ pub fn call_within(connection: &Connection, vault: Option<&Path>, allow: Option<
         }
         "read_mail_thread" => {
             let account = super::gmail::store::account(connection)?.filter(|account| account.enabled).ok_or("Gmail is not connected.")?;
-            let messages = super::gmail::store::thread_messages(connection, &account.id, argument(arguments, "thread_id")?, THREAD_LIMIT)?;
-            serde_json::to_value(messages).map_err(|error| error.to_string())?
+            let thread_id = argument(arguments, "thread_id")?;
+            let selected = arguments.get("message_id").map(|_| argument(arguments,"message_id")).transpose()?;
+            let from = arguments.get("from").map(|value| value.as_u64().and_then(|n| usize::try_from(n).ok()).ok_or("Invalid body character offset.")).transpose()?.unwrap_or(0);
+            let expected = arguments.get("expected_fingerprint").map(|_| argument(arguments,"expected_fingerprint")).transpose()?;
+            if (from > 0 || expected.is_some()) && selected.is_none() {
+                return Err("A body continuation needs its message_id from nextRead.".into());
+            }
+            if from > 0 && expected.is_none() {
+                return Err("A body continuation needs its expected_fingerprint from nextRead.".into());
+            }
+            let messages = super::gmail::store::thread_messages(connection, &account.id, thread_id, THREAD_LIMIT)?;
+            let mut pages = Vec::new();
+            for mut mail in messages.into_iter().filter(|mail| selected.is_none_or(|id| mail.id == id)) {
+                if expected.is_some_and(|revision| revision != mail.fingerprint) {
+                    return Err("The message changed. Restart its first page before continuing.".into());
+                }
+                let body = if mail.clean_text.is_empty() { &mail.canonical_text } else { &mail.clean_text };
+                let total = body.chars().count();
+                if from > total { return Err("The body offset is past the end of this message.".into()); }
+                let part: String = body.chars().skip(from).take(NOTE_PART).collect();
+                let end = from + part.chars().count();
+                let next = if end < total { json!({"thread_id":thread_id,"message_id":mail.id,"from":end,"expected_fingerprint":mail.fingerprint}) } else { Value::Null };
+                mail.clean_text = part;
+                // This projection has one readable body; the cached source is untouched.
+                mail.canonical_text.clear();
+                let received_clock = mail_received_clock(mail.internal_date);
+                let mut page = serde_json::to_value(mail).map_err(|error| error.to_string())?;
+                page.as_object_mut().unwrap().remove("canonicalText");
+                page["receivedClock"] = received_clock;
+                page["bodyFrom"] = json!(from);
+                page["bodyTotalChars"] = json!(total);
+                page["nextRead"] = next;
+                pages.push(page);
+            }
+            if selected.is_some() && pages.is_empty() {
+                return Err("That message is not in this retained, bounded thread view.".into());
+            }
+            Value::Array(pages)
         }
         "recall_memory" => {
             let root = vault_root()?;
@@ -315,10 +401,21 @@ pub fn call_within(connection: &Connection, vault: Option<&Path>, allow: Option<
             // One part per call, short enough that `bounded` never cuts it: a reader told
             // where the note ends cannot mistake a part for the whole.
             let total = content.chars().count();
-            let from = arguments.get("from").and_then(Value::as_u64).map_or(0, |from| from as usize).min(total);
+            let body_from = content[..content.len() - note_body(&content).len()].chars().count();
+            let from = arguments.get("from").and_then(Value::as_u64).map_or(body_from, |from| from as usize).min(total);
             let part: String = content.chars().skip(from).take(NOTE_PART).collect();
             let end = from + part.chars().count();
-            json!({"path": relative(&root.canonicalize().unwrap_or_else(|_| root.to_path_buf()), &path), "content": part, "from": from, "totalChars": total, "nextFrom": if end < total { json!(end) } else { Value::Null }})
+            // Absolute character offsets include YAML. Expose the prose
+            // boundary separately so a complete body isn't marked partial.
+            // Byte-exact revisions matter here: normalization shifts offsets.
+            use sha2::{Digest, Sha256};
+            json!({
+                "path": relative(&root.canonicalize().unwrap_or_else(|_| root.to_path_buf()), &path),
+                "content": part, "provenance":note_provenance(&content),
+                "from": from, "proseFrom": body_from, "totalChars": total,
+                "noteRevision": format!("{:x}", Sha256::digest(content.as_bytes())),
+                "nextFrom": if end < total { json!(end) } else { Value::Null }
+            })
         }
         "list_projects" => {
             let members = super::project_registry::list(connection).map_err(|error| error.to_string())?;
@@ -330,7 +427,7 @@ pub fn call_within(connection: &Connection, vault: Option<&Path>, allow: Option<
                     .collect(),
             )
         }
-        "recent_activity" => recent_activity(connection, vault, arguments.get("days").and_then(Value::as_i64).unwrap_or(3).clamp(1, 14)),
+        "recent_activity" => recent_activity(connection, vault, arguments.get("days").and_then(Value::as_i64).unwrap_or(3).clamp(1, 14), arguments.get("includeDiagnostics").and_then(Value::as_bool).unwrap_or(false), arguments.get("mailOffset").and_then(Value::as_u64).unwrap_or(0).min(1000) as usize),
         _ => return Err(format!("Unknown tool `{tool}`.")),
     };
     Ok(bounded(answer))
@@ -520,6 +617,71 @@ mod tests {
     }
 
     #[test]
+    fn note_reads_start_at_prose_without_losing_raw_pagination() {
+        let vault = Scratch::new("body-first");
+        let connection = memory_db();
+        let header = format!("\u{feff}---\r\ntitle: Orientation\r\nprovenance: {}\r\n---\r\n", "é".repeat(4500));
+        let body = format!("# Current state\nThe garden needs a watering plan.\n{}", "栽".repeat(4100));
+        let original = format!("{header}{body}");
+        vault.write("project.md", &original);
+        let (first, failed) = tool(&connection, Some(&vault.0), "read_vault_note", json!({"path":"project.md"}));
+        assert!(!failed);
+        assert!(first["content"].as_str().unwrap().starts_with("# Current state"), "metadata must not consume the first content page");
+        assert_eq!(first["from"], header.chars().count());
+        let (next, failed) = tool(&connection, Some(&vault.0), "read_vault_note", json!({"path":"project.md","from":first["nextFrom"]}));
+        assert!(!failed && next["nextFrom"].is_null());
+        assert_eq!(format!("{}{}",first["content"].as_str().unwrap(),next["content"].as_str().unwrap()),body);
+        let mut raw = String::new();
+        let mut from = json!(0);
+        while !from.is_null() {
+            let (part, failed) = tool(&connection, Some(&vault.0), "read_vault_note", json!({"path":"project.md","from":from}));
+            assert!(!failed);
+            raw.push_str(part["content"].as_str().unwrap());
+            from = part["nextFrom"].clone();
+        }
+        assert_eq!(raw, original, "explicit raw offsets retain all metadata and Unicode");
+        let (hits, failed) = tool(&connection, Some(&vault.0), "search_vault", json!({"query":"Orientation watering"}));
+        assert!(!failed && hits[0]["excerpt"].as_str().unwrap().contains("watering plan"), "search excerpts should show matching prose rather than the metadata title");
+    }
+
+    #[test]
+    fn note_reads_expose_provenance_without_inventing_event_dates() {
+        let vault=Scratch::new("note-dates");
+        let c=memory_db();
+        vault.write("note.md","---\nrecorded_at: '2026-12-10T06:04:32+00:00'\nobserved_at: null\nsource_date: '2026-12-09'\nreviewed: 'not-a-date'\n---\n# An experience\nKevin liked it.");
+        let (note,failed)=tool(&c,Some(&vault.0),"read_vault_note",json!({"path":"note.md"}));
+        assert!(!failed);
+        assert!(note["content"].as_str().unwrap().starts_with("# An experience"));
+        assert_eq!(note["from"],note["proseFrom"]);
+        assert!(note["proseFrom"].as_u64().unwrap()>0 && note["nextFrom"].is_null());
+        assert_eq!(note["noteRevision"].as_str().unwrap().len(),64);
+        assert_eq!(note["provenance"]["recordedAt"],"2026-12-10T06:04:32+00:00");
+        assert_eq!(note["provenance"]["sourceDate"],"2026-12-09");
+        assert!(note["provenance"]["observedAt"].is_null());
+        assert!(note["provenance"]["reviewedAt"].is_null());
+        vault.write("2026-12-09-legacy.md","# Undated observation\nNo metadata.");
+        let (legacy,failed)=tool(&c,Some(&vault.0),"read_vault_note",json!({"path":"2026-12-09-legacy.md"}));
+        assert!(!failed && legacy["provenance"]["recordedAt"].is_null() && legacy["provenance"]["sourceDate"].is_null());
+    }
+
+    #[test]
+    fn note_reads_preserve_prose_with_non_frontmatter_delimiters() {
+        let vault = Scratch::new("prose-delimiters");
+        let connection = memory_db();
+        for text in ["---heading\nImportant project state\n---\nNext section",
+                     "----\nImportant project state\n---\nNext section",
+                     "---\nImportant project state\n---heading\nNext section",
+                     "---\nImportant project state without closing metadata"] {
+            vault.write("project.md", text);
+            let (part, failed) = tool(&connection, Some(&vault.0), "read_vault_note", json!({"path":"project.md"}));
+            assert!(!failed);
+            assert_eq!(part["content"], text);
+            assert_eq!(part["from"], 0);
+            assert!(excerpt(text, &["important".to_owned()]).contains("Important project state"));
+        }
+    }
+
+    #[test]
     fn a_note_read_cannot_leave_the_vault() {
         let outside = Scratch::new("outside");
         outside.write("secret.md", "outside the vault");
@@ -579,6 +741,51 @@ mod tests {
     }
 
     #[test]
+    fn long_mail_bodies_are_readable_in_lossless_revision_bound_pages() {
+        let c = memory_db();
+        super::super::gmail::store::connect(&c,"fixture","reader@example.invalid",30).unwrap();
+        let body = format!("{}\nA useful idea after the old cutoff.\n{}", "é🦉".repeat(2300), "Later context. ".repeat(400));
+        let time = chrono::Utc::now().timestamp_millis() - 1000;
+        let mail = json!({"provider":"gmail","accountId":"fixture","id":"long","threadId":"thread","historyId":"1","sender":"Writer","recipients":"reader@example.invalid","cc":"","subject":"Research newsletter","internalDate":time,"rfcMessageId":"","inReplyTo":"","references":"","labels":["INBOX"],"canonicalText":body,"cleanText":body,"snippet":"Research","attachments":[],"retrievedAt":"now","bodyStatus":"text_available","fingerprint":"revision-one"});
+        c.execute("INSERT INTO gmail_messages VALUES('fixture','long','thread',?1,1,1,'revision-one',?2)",rusqlite::params![time,mail.to_string()]).unwrap();
+        let (first, failed) = tool(&c,None,"read_mail_thread",json!({"thread_id":"thread"}));
+        assert!(!failed);
+        assert!(first[0]["nextRead"].is_object(), "a clipped mail needs an explicit continuation");
+        assert!(first[0]["receivedClock"]["utcWeekday"].is_string(), "source timestamps must expose calendar weekdays, not require model arithmetic");
+        let clock = chrono::DateTime::parse_from_rfc3339(first[0]["receivedClock"]["local"].as_str().unwrap()).unwrap();
+        assert_eq!(clock.timestamp_millis(),time);
+        assert_eq!(first[0]["receivedClock"]["localWeekday"],clock.format("%A").to_string());
+        let mut whole = first[0]["cleanText"].as_str().unwrap().to_string();
+        let mut next = first[0]["nextRead"].clone();
+        while !next.is_null() {
+            let (page, failed) = tool(&c,None,"read_mail_thread",next);
+            assert!(!failed, "{page}");
+            assert!(page[0].get("canonicalText").is_none(), "do not duplicate the body in each result");
+            assert!(page[0]["cleanText"].as_str().unwrap().chars().count() <= NOTE_PART);
+            whole.push_str(page[0]["cleanText"].as_str().unwrap());
+            next=page[0]["nextRead"].clone();
+        }
+        assert_eq!(whole,body);
+        let mut stale=first[0]["nextRead"].clone();
+        stale["expected_fingerprint"]=json!("old-revision");
+        assert!(tool(&c,None,"read_mail_thread",stale).1);
+        assert!(tool(&c,None,"read_mail_thread",json!({"thread_id":"thread","from":3800})).1);
+        assert!(tool(&c,None,"read_mail_thread",json!({"thread_id":"different","message_id":"long"})).1);
+        c.execute("UPDATE gmail_messages SET in_scope=0 WHERE id='long'",[]).unwrap();
+        assert!(tool(&c,None,"read_mail_thread",first[0]["nextRead"].clone()).1, "pagination must preserve retention scope");
+    }
+
+    #[test]
+    fn mail_received_clock_preserves_calendar_year_and_rejects_invalid_instants() {
+        let instant = chrono::DateTime::parse_from_rfc3339("2026-12-09T15:30:00Z").unwrap();
+        let clock = mail_received_clock(instant.timestamp_millis());
+        assert_eq!(clock["utcWeekday"],"Wednesday");
+        assert_eq!(clock["utc"],"2026-12-09T15:30:00+00:00");
+        assert!(mail_received_clock(i64::MAX).is_null());
+        assert!(mail_received_clock(i64::MIN).is_null());
+    }
+
+    #[test]
     fn answers_are_bounded_and_launch_arguments_are_explicit() {
         let long = bounded(json!({"body": "x".repeat(TEXT_LIMIT * 2), "items": (0..100).collect::<Vec<_>>()}));
         assert_eq!(long["body"].as_str().unwrap().chars().count(), TEXT_LIMIT);
@@ -600,6 +807,33 @@ mod tests {
     }
 
     #[test]
+    fn recent_mail_discovery_reports_and_exposes_remaining_pages() {
+        let c=memory_db();
+        super::super::gmail::store::connect(&c,"fixture","reader@example.invalid",30).unwrap();
+        let time=chrono::Utc::now().timestamp_millis()-1000;
+        for i in 0..22 {
+            let id=format!("mail-{i:02}");
+            let snapshot=json!({"sender":"Writer","subject":format!("Subject {i}"),"labels":if i==20 {json!(["CATEGORY_PROMOTIONS"])} else {json!(["INBOX"])}});
+            c.execute("INSERT INTO gmail_messages VALUES('fixture',?1,?1,?2,1,?3,'revision',?4)",rusqlite::params![id,time,if i==21 {0} else {1},snapshot.to_string()]).unwrap();
+        }
+        let (first,failed)=tool(&c,None,"recent_activity",json!({"days":3}));
+        assert!(!failed);
+        assert_eq!(first["mail"].as_array().unwrap().len(),15);
+        assert_eq!(first["mailCoverage"]["hasMore"],true);
+        let (second,failed)=tool(&c,None,"recent_activity",first["mailCoverage"]["nextCall"].clone());
+        assert!(!failed);
+        assert_eq!(second["mail"].as_array().unwrap().len(),5);
+        assert_eq!(second["mailCoverage"]["hasMore"],false);
+        assert!(second["mailCoverage"]["nextCall"].is_null());
+        let ids:std::collections::BTreeSet<_>=first["mail"].as_array().unwrap().iter().chain(second["mail"].as_array().unwrap()).map(|v|v["threadId"].as_str().unwrap()).collect();
+        assert_eq!(ids.len(),20);
+        assert!(!ids.contains("mail-20") && !ids.contains("mail-21"));
+        c.execute_batch("DROP TABLE gmail_messages").unwrap();
+        let (missing,failed)=tool(&c,None,"recent_activity",json!({}));
+        assert!(!failed && missing["mailCoverage"]["unavailable"]==true);
+    }
+
+    #[test]
     fn recent_activity_points_to_what_changed_and_says_what_it_cannot_read() {
         let connection = memory_db();
         let vault = std::env::temp_dir().join(format!("olympus-recent-{}", std::process::id()));
@@ -613,6 +847,9 @@ mod tests {
         assert_eq!(found["thisOlympus"]["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(found["thisOlympus"]["emailAnalysis"]["chosenRoute"], "not chosen in the app");
         assert_eq!(found["thisOlympus"]["emailAnalysis"]["lastSituationUpdate"], "never");
+        assert!(found["thisOlympus"]["selfCheck"].is_null(),"internal approval/scoring diagnostics should not set the everyday agenda");
+        let (diagnostic,failed)=tool(&connection,Some(&vault),"recent_activity",json!({"includeDiagnostics":true}));
+        assert!(!failed && diagnostic["thisOlympus"]["selfCheck"].is_object(),"operational diagnosis remains explicitly available");
         let notes = found["vaultNotes"]["changed"].as_array().unwrap();
         assert!(notes.len() == 1 && notes[0]["path"].as_str().unwrap().ends_with("Today.md"), "learned records are counted, not listed");
         assert_eq!(found["vaultNotes"]["learnedRecordsChanged"], 1);

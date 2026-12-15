@@ -1,5 +1,5 @@
 //! Conversation-scoped checkpoints; source receipts, never hidden reasoning.
-use super::{persistence::Db, vault_write::content_fingerprint};
+use super::{assistant::ChatTurn, persistence::Db, vault_write::content_fingerprint};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -56,6 +56,18 @@ fn groups(s: &Summary) -> [&Vec<Item>; 8] {
     ]
 }
 fn validate(summary: &Summary, sources: &[Source]) -> Result<(), String> {
+    validate_local(summary, sources, &[])
+}
+
+// A verbatim turn already present in the outgoing history needs no second
+// model call to shorten it. Only locally copied items can use this exception.
+fn already_in_history(item: &Item, sources: &[Source], history: &[ChatTurn], role: &str) -> bool {
+    let [id] = item.source_ids.as_slice() else { return false };
+    sources.iter().any(|s| s.id == *id && s.role == role && s.text == item.text)
+        && history.iter().any(|m| m.role == role && m.content == item.text)
+}
+
+fn validate_local(summary: &Summary, sources: &[Source], history: &[ChatTurn]) -> Result<(), String> {
     if serde_json::to_vec(summary)
         .map_err(|e| e.to_string())?
         .len()
@@ -69,7 +81,11 @@ fn validate(summary: &Summary, sources: &[Source]) -> Result<(), String> {
         }
         for item in *items {
             if item.text.trim().is_empty()
-                || item.text.len() > 1200
+                || (item.text.len() > 1200 && !match index {
+                    2 => already_in_history(item, sources, history, "assistant"),
+                    7 => already_in_history(item, sources, history, "user"),
+                    _ => false,
+                })
                 || item.source_ids.is_empty()
                 || item.source_ids.len() > 6
             {
@@ -88,6 +104,17 @@ fn validate(summary: &Summary, sources: &[Source]) -> Result<(), String> {
     }
     Ok(())
 }
+// Keep the original and revision in local storage. Avoid re-sending that
+// literal text as an additional instruction or accomplishment in evidence.
+fn for_turn(mut checkpoint: Checkpoint, history: &[ChatTurn]) -> Result<String,String> {
+    let summary = &mut checkpoint.summary;
+    summary.operator_context.retain(|item| !already_in_history(item, &checkpoint.sources, history, "user"));
+    summary.reported_accomplishments.retain(|item| !already_in_history(item, &checkpoint.sources, history, "assistant"));
+    validate(summary, &checkpoint.sources)?;
+    if !history.is_empty() && groups(summary).iter().all(|g| g.is_empty()) { return Ok(String::new()); }
+    Ok(json!(summary).to_string())
+}
+
 /// A model's checkpoint brought within the rules instead of refused for one
 /// slip: citations to unknown messages go, operator-only sections keep only
 /// Kevin's own messages, and an item left with no citation is dropped. What
@@ -168,8 +195,8 @@ fn read_sources(c: &rusqlite::Connection, id: &str, after: i64) -> Result<Vec<So
 fn current(c: &rusqlite::Connection, checkpoint: &Checkpoint) -> bool {
     checkpoint.sources.iter().all(|s| {
         c.query_row(
-            "SELECT content FROM conversation_messages WHERE conversation_id=?1 AND id=?2",
-            params![checkpoint.conversation, s.id],
+            "SELECT content FROM conversation_messages WHERE conversation_id=?1 AND id=?2 AND role=?3",
+            params![checkpoint.conversation, s.id, s.role],
             |r| r.get::<_, String>(0),
         )
         .ok()
@@ -182,8 +209,15 @@ pub async fn prepare(
     scope: &str,
     provider: &str,
     temporary: bool,
+    history: &[ChatTurn],
+    progress: Option<&tauri::ipc::Channel<super::assistant::AssistantStreamEvent>>,
 ) -> Result<String, String> {
-    prepare_with(db, id, scope, temporary, &|input| async move {
+    prepare_for_turn(db, id, scope, temporary, history, &|input| async move {
+        if let Some(events) = progress {
+            let _ = events.send(super::assistant::AssistantStreamEvent::Progress {
+                message: "Summarizing earlier turns for this reply…".into(),
+            });
+        }
         let mut record = super::models::RequestRecord::new(
             &super::models::resolve(super::models::Capability::Primary),
             "working_memory_checkpoint",
@@ -204,11 +238,18 @@ pub async fn prepare(
     })
     .await
 }
-async fn prepare_with<F, Fut>(
+#[cfg(test)]
+async fn prepare_with<F,Fut>(db:&Db,id:Option<&str>,scope:&str,temporary:bool,generate:&F) -> Result<String,String>
+where F:Fn(Value)->Fut, Fut:std::future::Future<Output=Result<String,String>> {
+    prepare_for_turn(db,id,scope,temporary,&[],generate).await
+}
+
+async fn prepare_for_turn<F, Fut>(
     db: &Db,
     id: Option<&str>,
     scope: &str,
     temporary: bool,
+    history: &[ChatTurn],
     generate: &F,
 ) -> Result<String, String>
 where
@@ -256,9 +297,7 @@ where
         (previous, read_sources(&c, id, after)?)
     };
     if pending.is_empty() {
-        return Ok(previous
-            .map(|p| json!(p.summary).to_string())
-            .unwrap_or_default());
+        return previous.map_or_else(|| Ok(String::new()), |p| for_turn(p,history));
     }
     // Short conversations already fit intact; record an extractive checkpoint
     // without another inference, preserving source identity and role labels.
@@ -296,16 +335,25 @@ where
         }
         let summary = if extractive.operator_context.len() <= 8
             && extractive.reported_accomplishments.len() <= 8
-            && validate(&extractive, &sources).is_ok()
+            && validate_local(&extractive, &sources, history).is_ok()
         {
             extractive
         } else {
-            let input = json!({"scope":scope,"previous":previous.as_ref().map(|p|&p.summary),"messages":sources});
+            let mut prior = previous.as_ref().map(|p|p.summary.clone());
+            if let Some(summary) = &mut prior {
+                // The original is already included once in messages. Keep
+                // the ID so the existing operator retention rule still applies.
+                for item in summary.operator_context.iter_mut().chain(&mut summary.reported_accomplishments) {
+                    if item.text.len()>1200 { item.text="See the complete source in messages.".into(); }
+                }
+            }
+            let input = json!({"scope":scope,"previous":prior,"messages":sources});
             let output = generate(input).await?;
-            repair(serde_json::from_str::<Summary>(&output)
-                .map_err(|_| "working_checkpoint_invalid_output")?, &sources)
+            let generated = repair(serde_json::from_str::<Summary>(&output)
+                .map_err(|_| "working_checkpoint_invalid_output")?, &sources);
+            validate(&generated, &sources)?;
+            generated
         };
-        validate(&summary, &sources)?;
         if let Some(old) = &previous {
             for unclassified in &old.summary.operator_context {
                 let retained = groups(&summary).iter().any(|items| {
@@ -352,6 +400,9 @@ where
         {
             let c = db.0.lock().map_err(|e| e.to_string())?;
             let tx = c.unchecked_transaction().map_err(|e| e.to_string())?;
+            if !super::chat_memory::settings(&tx).use_memory {
+                return Ok(String::new());
+            }
             if !current(&tx, &checkpoint) {
                 return Err("working_context_source_changed_during_generation".into());
             }
@@ -365,7 +416,7 @@ where
         previous = Some(checkpoint);
         offset = end;
     }
-    Ok(json!(previous.unwrap().summary).to_string())
+    for_turn(previous.unwrap(),history)
 }
 /// Whole sections only, with room reserved for the answer. JSON and UTF-8 are
 /// never cut mid-item. Omissions are internal evidence, not routine brief copy.
@@ -454,6 +505,77 @@ mod integration_tests {
         super::super::persistence::store_messages(&mut db.0.lock().unwrap(), chat, vec![message])
             .unwrap();
     }
+    #[test]
+    fn exact_large_turns_need_no_summary_call_until_history_is_trimmed() {
+        let db = db();
+        let original = format!("{} Do not publish the draft without my approval.", "Consider the café. ".repeat(100));
+        add(&db,"chat","u0",&original);
+        let history = vec![ChatTurn {role:"user".into(),content:original.clone()}];
+        let local = || tauri::async_runtime::block_on(prepare_for_turn(
+            &db,Some("chat"),"atlas",false,&history,&|_| async { panic!("unnecessary inference") },
+        )).unwrap();
+        assert!(local().is_empty());
+        assert!(local().is_empty(),"restoration must not duplicate the raw message");
+        let saved:String=db.0.lock().unwrap().query_row("SELECT checkpoint_json FROM working_checkpoints",[],|r|r.get(0)).unwrap();
+        let checkpoint:Checkpoint=serde_json::from_str(&saved).unwrap();
+        assert_eq!(checkpoint.summary.operator_context[0].text,original);
+        assert!(validate(&checkpoint.summary,&checkpoint.sources).is_err(),"model output never gets a larger per-item limit");
+        add(&db,"chat","u1","Continue the comparison.");
+        let missing=tauri::async_runtime::block_on(prepare_with(&db,Some("chat"),"atlas",false,&|_| async {
+            Ok(json!(Summary::default()).to_string())
+        })).unwrap_err();
+        assert!(missing.contains("unclassified operator"),"{missing}");
+        let compacted=tauri::async_runtime::block_on(prepare_with(&db,Some("chat"),"atlas",false,&|input| async move {
+            assert!(input["messages"][0]["text"].as_str().unwrap().ends_with("without my approval."));
+            assert_eq!(input.to_string().matches("Do not publish").count(),1);
+            let mut summary=Summary::default();
+            summary.constraints.push(Item{text:"Do not publish the draft without approval.".into(), source_ids:vec!["u0".into()]});
+            Ok(json!(summary).to_string())
+        })).unwrap();
+        assert!(compacted.contains("without approval"));
+    }
+
+    #[test]
+    fn checkpoint_rechecks_permission_and_authorship_after_a_slow_summary() {
+        for revoke in [true, false] {
+            let db = db();
+            add(&db, "chat", "u", &"a".repeat(1400));
+            let result = tauri::async_runtime::block_on(prepare_with(&db, Some("chat"), "atlas", false, &|_| async {
+                let c = db.0.lock().unwrap();
+                let sql = if revoke {
+                    "INSERT INTO settings(key,value) VALUES ('chatMemory.use','false')"
+                } else {
+                    "UPDATE conversation_messages SET role='assistant' WHERE id='u'"
+                };
+                assert_eq!(c.execute(sql, []).unwrap(), 1);
+                let mut reply = Summary::default();
+                reply.constraints.push(Item { text: "Hold publication.".into(), source_ids: vec!["u".into()] });
+                Ok(json!(reply).to_string())
+            }));
+            if revoke {
+                assert!(result.unwrap().is_empty());
+            } else {
+                assert_eq!(result.unwrap_err(), "working_context_source_changed_during_generation");
+            }
+            let count: i64 = db.0.lock().unwrap().query_row("SELECT count(*) FROM working_checkpoints", [], |r| r.get(0)).unwrap();
+            assert_eq!(count, 0);
+        }
+    }
+
+    #[test]
+    fn verbatim_exception_requires_exact_role_text_and_budget() {
+        for (role,size,edit) in [("assistant",1500,false),("user",1600,true),("user",16500,false)] {
+            let db=db();
+            let text="x".repeat(size);
+            add(&db,"chat","u",&text);
+            let history=[ChatTurn {role:role.into(), content:if edit {format!("{text} new")} else {text}}];
+            let result=tauri::async_runtime::block_on(prepare_for_turn(&db,Some("chat"),"atlas",false,&history,&|_| async {
+                Err("needs compaction".into())
+            }));
+            assert_eq!(result.unwrap_err(),"needs compaction");
+        }
+    }
+
     #[test]
     fn long_task_retains_early_constraint_across_restart_and_engine_change() {
         let db = db();
@@ -614,6 +736,8 @@ mod integration_tests {
             "atlas",
             "codex",
             false,
+            &[],
+            None,
         ))
         .unwrap();
         let summary: Summary = serde_json::from_str(&raw).unwrap();
@@ -639,6 +763,8 @@ mod integration_tests {
             "atlas",
             "claude-code",
             false,
+            &[],
+            None,
         ))
         .unwrap();
         assert_eq!(raw, restored, "engine switch altered persisted checkpoint");

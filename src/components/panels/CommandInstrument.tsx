@@ -1,15 +1,15 @@
-import {PANTHEON_FIGURES} from "../../services/pantheonFigureState";
-import { openProject } from "../../services/navigation";
+import {buildOrbitGraph} from "../../services/orbitGraph";
 import { inspectArmoryCapability } from "../../services/armoryNavigation";
 import { inspectConstellationAgent } from "../../services/agentConstellation";
-import { openVaultNote } from "../../services/launcher";
 import type { GalaxyAsset } from "../../services/pantheonGalaxy";
+import { ArtifactNavigator } from "./ArtifactNavigator";
+import { buildArtifactMap, liveTransitions } from "../../services/artifactStars";
+import { liveAgentEvents } from "../../services/agentEvents";
+import { accessSnapshot, recordSourceAccess, subscribeAccess } from "../../services/sourceActivity";
 import { InstrumentActivity } from "./InstrumentActivity";
 import { activityMissions, agentEventsSnapshot, subscribeAgentEvents } from "../../services/agentEvents";
-import { selectConversationProvider, useConversationProvider } from "../../services/conversationProvider";
+import { useConversationProvider } from "../../services/conversationProvider";
 import "./engineSwitch.css";
-import { CodeXml } from "lucide-react";
-import { siClaude } from "simple-icons";
 import { MissionTargets } from "./PantheonMissions";
 import { PantheonFigures } from "./PantheonFigures";
 import { SkillsConstellation } from "./SkillsConstellation";
@@ -284,49 +284,73 @@ export function CommandInstrument({
   }, [active]);
 
   const engine = useConversationProvider();
-  const galaxyAssets=useMemo(()=>[
-    ...projects.map(p=>({id:"project:"+p.id,label:p.name})),
-    ...graph.nodes.map(n=>({id:"note:"+n.id,label:n.title})),
-    ...(capabilities?.agents??[]).map(a=>({id:"agent:"+a.id,label:PANTHEON_FIGURES.find(f=>f.agent===a.id)?.name??a.id})),
-    ...(capabilities?.skills??[]).map(s=>({id:"skill:"+s.id,label:s.name})),
-    {id:"actor:Project Change Review",label:"Project Change Review"},
-  ],[projects,graph.nodes,capabilities]);
-  const [asset,setAsset]=useState<GalaxyAsset|null>(null);
-  const [assetError,setAssetError]=useState("");
+  const accesses=useSyncExternalStore(subscribeAccess,accessSnapshot);
+  const orbitNotes=useMemo(()=>{
+    const notes=new Map(graph.nodes.map(n=>[n.id,{id:n.id,title:n.title}]));
+    for(const n of graph.orbit?.notes??[])notes.set(n.id,{id:n.id,title:n.title});
+    return [...notes.values()];
+  },[graph]);
+  const artifacts=useMemo(()=>buildArtifactMap(projects,orbitNotes,agentEvents,liveAgentEvents(),accesses),[projects,orbitNotes,agentEvents,accesses]);
+  const [selectedStar,selectStar]=useState<string|null>(null);
+  const [hoverStar,highlightStar]=useState<string|null>(null);
+  const observer=useMemo(()=>liveTransitions(),[]);
   useEffect(()=>{
-    const inspect=(e:Event)=>{setAsset((e as CustomEvent<GalaxyAsset>).detail);setAssetError("");};
+    for(const {asset,event,state} of observer(artifacts.steps,liveAgentEvents())){
+      if(flagship&&active&&artifacts.catalog.has(asset.id))recordSourceAccess(event.agent,asset.location,state!=="failed",event.runId,state==="edited"?"edit":"read",asset.id,{agentEventId:event.id});
+    }
+  },[artifacts,flagship,active,observer]);
+  const latest=[...artifacts.active.values()].sort((a,b)=>b.event.id-a.event.id)[0];
+  const focusId=hoverStar||selectedStar||latest?.asset.id;
+  const currentSteps=useMemo(()=>new Set([...artifacts.active.values()].map(s=>s.event.id)),[artifacts]);
+  const orbitGraph=useMemo(()=>buildOrbitGraph(artifacts,graph.edges,capabilities,graph.orbit,projects),[artifacts,graph.edges,graph.orbit,capabilities,projects]);
+  const galaxyAssets=useMemo<GalaxyAsset[]>(()=>[
+    ...Array.from(orbitGraph.nodes.values(),n=>({
+      id:n.id,label:n.title,section:n.section,kind:n.kind,projectSize:n.projectSize,neighbors:orbitGraph.byId.get(n.id)?.map(edge=>edge.id)
+    })),
+    {id:"actor:Project Change Review",label:"Project Change Review"},
+  ],[orbitGraph]);
+  const [asset,setAsset]=useState<GalaxyAsset|null>(null);
+  function inspectCapability(id:string){
+    const node=orbitGraph.nodes.get(id);
+    if(!node)return;
+    if(node.kind==="agent"){
+      const agent=capabilities?.agents.find(a=>"agent:"+a.id===id);
+      if(agent)inspectConstellationAgent(agent.id);
+    }else{
+      const target=node.kind==="skill"?capabilities?.skills.find(s=>"skill:"+s.id===id):
+        node.kind==="tool"?capabilities?.tools.find(t=>"tool:"+t.id===id):undefined;
+      if(target)inspectArmoryCapability(target);
+    }
+  }
+  function inspectAsset(item:GalaxyAsset){
+    if(orbitGraph.nodes.has(item.id)){setAsset(null);selectStar(item.id);}
+    else {selectStar(null);setAsset(item);}
+  }
+  useEffect(()=>{
+    const inspect=(e:Event)=>inspectAsset((e as CustomEvent<GalaxyAsset>).detail);
     window.addEventListener("olympus:inspect-asset",inspect);
     return ()=>window.removeEventListener("olympus:inspect-asset",inspect);
-  },[]);
+  },[orbitGraph]);
   return (
     <div className="command-instrument" data-engine={engine??undefined} data-flagship={flagship || undefined} data-visual-state={ambientState} data-voice-energy={voiceLevel > 0.15 ? "active" : "quiet"}
       data-motion={ambient.running ? "running" : "paused"} data-renderer={sceneShown ? "hybrid" : "svg"} data-scene-ready={sceneShown}
       data-armory={capabilities ? "ready" : capabilitiesError ? "unavailable" : "loading"} data-working={working || undefined}
       style={{ ...ambientVariables, "--ambient-drift": `${2 / renderScale}px` } as CSSProperties}>
-      {flagship && <div className="instrument-engine" role="group" aria-label="Conversation engine">
-        {(["claude-code", "codex"] as const).map(id => <button key={id} type="button" data-engine={id}
-          title="Select for the next eligible request. Subscription generation is currently gated." aria-pressed={engine === id} onClick={() => selectConversationProvider(id)}>
-          {id === "codex" ? <CodeXml aria-hidden="true"/> : <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d={siClaude.path}/></svg>}
-          <span>{id === "codex" ? "Codex" : "Claude Code"}</span>
-        </button>)}
-      </div>}
-      {flagship && <InstrumentActivity vaultStatus={vaultGraphError ? (graph.nodes.length ? "Showing last vault snapshot" : "Vault unavailable") : vaultGraphLoading ? "Loading vault notes" : graph.nodes.length+" vault notes in the sphere"} missions={missions} assets={galaxyAssets} onInspect={setAsset}/>}
+      {flagship && <InstrumentActivity vaultStatus={vaultGraphError ? (graph.nodes.length ? "Showing last vault snapshot" : "Vault unavailable") : vaultGraphLoading ? "Loading vault notes" : orbitNotes.length+" vault notes in the sphere"} missions={missions} assets={galaxyAssets} onInspect={inspectAsset}/>}
+      {flagship && active && <ArtifactNavigator map={artifacts} graph={orbitGraph} onCapability={inspectCapability}
+        warning={vaultGraphError ? (graph.nodes.length ? "Showing last vault snapshot" : "Vault unavailable") : vaultGraphLoading ? "Loading vault notes" : capabilitiesError ? "Armory unavailable" : undefined} selected={selectedStar} onSelect={selectStar} onHighlight={highlightStar}/>}
       {flagship && asset && <aside className="asset-inspection" aria-live="polite"><strong>{asset.label}</strong><small>{asset.id}</small>
-        {asset.id.startsWith("note:") && <button onClick={()=>void openVaultNote(asset.id.slice(5)).then(result=>setAssetError(result==="unsupported"?"Open notes from the desktop app.":"")).catch(()=>setAssetError("Could not open the note."))}>Open note</button>}
-        {asset.id.startsWith("project:") && <button onClick={()=>openProject(asset.id.slice(8))}>Open project</button>}
-        {asset.id.startsWith("agent:") && <button onClick={()=>inspectConstellationAgent(asset.id.slice(6))}>Inspect agent</button>}
-        {asset.id.startsWith("skill:") && <button onClick={()=>{const skill=capabilities?.skills.find(s=>s.id===asset.id.slice(6));if(skill)inspectArmoryCapability(skill);}}>Inspect skill</button>}
         {(asset.id==="actor:Project Change Review" || (asset.id.startsWith("source:") && asset.label.endsWith(" · Git HEAD"))) && <button onClick={()=>window.dispatchEvent(new Event("olympus:open-review"))}>Open Project Change Review</button>}
-        {assetError && <small>{assetError}</small>} <button onClick={()=>setAsset(null)}>Close</button></aside>}
+        <button onClick={()=>setAsset(null)}>Close</button></aside>}
       <motion.div className="command-instrument__dial" ref={dialRef} style={instrumentParallax}>
         <div className="command-orbital-atmosphere" aria-hidden="true"/>
         {flagship && <div className="engine-core-tint" aria-hidden="true" />}
         {flagship && <><ArmoryConstellation capabilities={capabilities??null}/><SkillsConstellation capabilities={capabilities}/></>}
         {flagship && <MissionTargets missions={missions} selected={selectedMission} onSelect={onSelectMission} fallback={!sceneShown}/>}
-        {flagship && <PantheonFigures missions={figureMissions}/>}
+        {flagship && <PantheonFigures work={artifacts.active} missions={figureMissions}/>}
         {/* Unmounted on failure so its GPU resources, listeners and timers go
             with it; Retry mounts a fresh one. */}
-        {sceneWanted && !hybridError && <HybridCommandCore assets={galaxyAssets} engine={engine} key={renderAttempt} layout={{...layout, orbitalCards: true, flagship}} state={ambientState} voiceLevel={voiceLevel} voiceEnergy={voiceSnapshot?.muted ? undefined : omegaVoiceEnergy} execution={execution}
+        {sceneWanted && !hybridError && <HybridCommandCore currentSteps={currentSteps} selectedStar={focusId} assets={galaxyAssets} engine={engine} key={renderAttempt} layout={{...layout, orbitalCards: true, flagship}} state={ambientState} voiceLevel={voiceLevel} voiceEnergy={voiceSnapshot?.muted ? undefined : omegaVoiceEnergy} execution={execution}
           missions={missions} activity={observedRuns} selectedMission={selectedMission} running={active && ambient.running} light={light} activeDomains={activeDomains}
           onReady={setHybridReady} onError={setHybridError} />}
         <svg

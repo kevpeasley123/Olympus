@@ -1,4 +1,90 @@
 use super::*;
+
+fn brief_attention_context(c: &Connection) -> Value {
+    let response = crate::commands::tool_server::handle(c, None,
+        &json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"recent_activity","arguments":{}}})).unwrap();
+    assert_eq!(response["result"]["isError"], false);
+    serde_json::from_str::<Value>(response["result"]["content"][0]["text"].as_str().unwrap()).unwrap()["mailAttention"].clone()
+}
+
+fn seed_brief_attention(c: &Connection, thread: &str) -> String {
+    let sig = thread_signatures(c, &account(c).unwrap()).unwrap()[thread].0.clone();
+    let at = chrono::Utc::now().timestamp_millis();
+    c.execute("INSERT INTO communication_situation_sources VALUES('fixture',?1,?2,NULL,?3,'now')", params![thread,sig,
+        json!({"threadId":thread,"subject":"Appointment","timestamp":at,"attention":{"messageId":thread,"title":"Confirmation requested","why":"An appointment is tomorrow","action":"Check whether the proposed window works"},"evidenceRefs":[{"messageId":thread,"timestamp":at}]}).to_string()]).unwrap();
+    sig
+}
+
+#[test]
+fn briefing_receives_current_attention_pointers_without_database_writes() {
+    let db=database(); mail(&db,"appointment","Please confirm tomorrow's appointment.");
+    let c=db.0.lock().unwrap(); seed_brief_attention(&c,"appointment");
+    c.execute("DELETE FROM communication_situation_state",[]).unwrap();
+    c.execute_batch("PRAGMA query_only=ON").unwrap();
+    let found=brief_attention_context(&c);
+    assert_eq!(found["items"][0]["threadId"],"appointment", "the brief must see the attention candidate already visible in the app");
+    assert_eq!(found["items"][0]["generatedSuggestion"]["title"],"Confirmation requested");
+    assert_eq!(found["items"][0]["requiresThreadRead"],true);
+    assert_eq!(c.query_row("SELECT count(*) FROM communication_situation_state",[],|r|r.get::<_,i64>(0)).unwrap(),0);
+}
+
+#[test]
+fn briefing_attention_respects_feedback_and_changed_source_identity() {
+    let db=database(); mail(&db,"appointment","Please confirm tomorrow.");
+    let mut c=db.0.lock().unwrap(); let sig=seed_brief_attention(&c,"appointment");
+    for (revision,action,text) in [(0,"corrected","Already arranged a different time"),(1,"handled",""),(2,"dismissed",""),(3,"snoozed","")] {
+        learning::change(&mut c,learning::LearningRequest{account_id:"fixture".into(),thread_id:"appointment".into(),signature:sig.clone(),expected_revision:revision,action:action.into(),text:text.into()}).unwrap();
+        let found=brief_attention_context(&c);
+        if action=="corrected" {
+            assert_eq!(found["items"][0]["operatorCorrection"],text);
+            c.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('chatMemory.use','false')",[]).unwrap();
+            assert!(brief_attention_context(&c)["items"].as_array().unwrap().is_empty(),"do not publish a contradicted suggestion without its disabled correction");
+            c.execute("UPDATE settings SET value='true' WHERE key='chatMemory.use'",[]).unwrap();
+        }
+        else {assert!(found["items"].as_array().unwrap().is_empty(),"{action} must stay suppressed")}
+    }
+    c.execute("UPDATE gmail_messages SET fingerprint='changed'",[]).unwrap();
+    assert!(brief_attention_context(&c)["items"].as_array().unwrap().is_empty(),"stale generated attention cannot become current after mail changes");
+}
+
+#[test]
+fn briefing_attention_forgets_evidence_and_keeps_account_and_horizon_boundaries() {
+    let db=database(); mail(&db,"appointment","Private appointment.");
+    let mut c=db.0.lock().unwrap(); let sig=seed_brief_attention(&c,"appointment");
+    for (rev,action) in [(0,"corrected"),(1,"forget")] {
+        learning::change(&mut c,learning::LearningRequest{account_id:"fixture".into(),thread_id:"appointment".into(),signature:sig.clone(),expected_revision:rev,action:action.into(),text:if rev==0 {"FORGOTTEN_SENTINEL".into()} else {String::new()}}).unwrap();
+    }
+    assert!(!brief_attention_context(&c).to_string().contains("FORGOTTEN_SENTINEL"));
+    assert!(brief_attention_context(&c)["items"].as_array().unwrap().is_empty());
+    c.execute("DELETE FROM email_learning",[]).unwrap();
+    c.execute("UPDATE communication_situation_sources SET payload_json=json_remove(payload_json,'$.attentionDecision')",[]).unwrap();
+    for condition in ["available=0","in_scope=0","internal_date=1"] {
+        c.execute_batch("SAVEPOINT candidate_test").unwrap();
+        c.execute(&format!("UPDATE gmail_messages SET {condition}"),[]).unwrap();
+        assert!(brief_attention_context(&c)["items"].as_array().unwrap().is_empty(),"{condition}");
+        c.execute_batch("ROLLBACK TO candidate_test; RELEASE candidate_test").unwrap();
+    }
+    store::disconnect(&c,"fixture").unwrap();
+    store::connect(&c,"other","other@example.invalid",30).unwrap();
+    assert!(brief_attention_context(&c)["items"].as_array().unwrap().is_empty());
+    c.execute("UPDATE gmail_accounts SET enabled=0",[]).unwrap();
+    assert_eq!(brief_attention_context(&c)["unavailable"],true);
+}
+
+#[test]
+fn briefing_attention_is_bounded_without_exposing_aggregate_or_private_context() {
+    let db=database();
+    for i in 0..12 {let id=format!("mail-{i}");mail(&db,&id,"Please confirm.");seed_brief_attention(&db.0.lock().unwrap(),&id);}
+    let c=db.0.lock().unwrap();
+    c.execute("INSERT INTO communication_situations(account_id,id,title,briefing_json,updated_at) VALUES('fixture','private','PRIVATE_AGGREGATE','invalid-json','now')",[]).unwrap();
+    c.execute("INSERT INTO communication_situation_contexts VALUES('fixture','private','{\"summary\":\"PRIVATE_DOCUMENT\"}','now')",[]).unwrap();
+    let found=brief_attention_context(&c);
+    assert_eq!(found["items"].as_array().unwrap().len(),10);
+    assert_eq!(found["hasMore"],true);
+    assert!(!found.to_string().contains("PRIVATE_"));
+    assert!(found["items"].as_array().unwrap().iter().all(|i|i["requiresThreadRead"]==true && i.get("original").is_none()));
+}
+
 #[test]
 fn outcome_from_previous_account_cannot_write_current_account_error() {
     let db = database();

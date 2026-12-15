@@ -39,6 +39,8 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration { version: 10, name: "agent run hand-offs", sql: include_str!("../../migrations/0010_agent_run_parent.sql"), after: None },
     Migration { version: 11, name: "expectations", sql: include_str!("../../migrations/0011_expectations.sql"), after: None },
     Migration { version: 12, name: "vision proposals", sql: include_str!("../../migrations/0012_vision_proposals.sql"), after: None },
+    Migration { version: 13, name: "Armory task examples", sql: include_str!("../../migrations/0013_armory_recall.sql"), after: None },
+    Migration { version: 14, name: "Previous Armory text", sql: include_str!("../../migrations/0014_armory_revisions.sql"), after: None },
 ];
 
 /// Every migration's SQL in order, for test fixtures that build a fresh
@@ -57,7 +59,9 @@ pub const TEST_SCHEMA: &str = concat!(
     include_str!("../../migrations/0010_agent_run_parent.sql"),
     include_str!("../../migrations/0011_expectations.sql"),
     include_str!("../../migrations/0012_vision_proposals.sql"),
-    "PRAGMA user_version = 12;"
+    include_str!("../../migrations/0013_armory_recall.sql"),
+    include_str!("../../migrations/0014_armory_revisions.sql"),
+    "PRAGMA user_version = 14;"
 );
 
 pub fn latest() -> i64 {

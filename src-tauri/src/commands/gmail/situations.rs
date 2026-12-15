@@ -6,6 +6,7 @@ pub mod attention;
 pub mod learning;
 pub(crate) mod changes;
 pub mod conversation_feedback;
+pub(crate) mod brief_feedback;
 pub(crate) mod analysis_provider;
 #[cfg(test)]
 mod tests;
@@ -129,6 +130,39 @@ fn current(o: &Value, signatures: &BTreeMap<String, (String, i64)>) -> bool {
         .and_then(|id| signatures.get(id))
         .is_some_and(|s| o["signature"] == s.0)
 }
+/// The same source-bound attention projection used by the UI, without its
+/// initialization writes or private document/aggregate context. These are leads
+/// for investigation, never verified mail facts or permission to act.
+pub(crate) fn briefing_attention(c: &Connection) -> Result<Value, String> {
+    let a = account(c)?;
+    let signatures = thread_signatures(c, &a)?;
+    let mut sources = observations(c, &a.id)?;
+    for source in &mut sources { source["current"] = json!(current(source, &signatures)); }
+    let learned = learning::snapshot(c, &a.id, &signatures)?;
+    let memory_enabled = crate::commands::briefing_preferences::use_memory(c)?;
+    let mut projected = learning::project(&sources, &learned, chrono::Utc::now().timestamp_millis());
+    // Do not expose memory while disabled, or surface the generated suggestion
+    // stripped of a correction that could contradict it. Suppression still holds.
+    if !memory_enabled { projected.retain(|item| item.get("operatorCorrection").is_none()); }
+    let has_more = projected.len() > 10;
+    let text = |value: &Value, limit| value.as_str().map(|s| s.chars().take(limit).collect::<String>());
+    let items: Vec<Value> = projected.into_iter().take(10).map(|item| {
+        json!({
+            "threadId": item["threadId"], "sourceSignature": item["signature"],
+            "sourceDate": item["timestamp"].as_i64().and_then(chrono::DateTime::<chrono::Utc>::from_timestamp_millis).map(|t| t.to_rfc3339()),
+            "generatedSuggestion": {
+                "title": text(&item["suggestion"]["title"], 180),
+                "why": text(&item["suggestion"]["why"], 500),
+                "action": text(&item["suggestion"]["action"], 350)
+            },
+            "operatorCorrection": item["operatorCorrection"],
+            "requiresThreadRead": true
+        })
+    }).collect();
+    Ok(json!({"accountId": a.id, "items": items, "hasMore": has_more,
+        "coverage": "Bounded current attention candidates, not a complete inbox review. Generated suggestions require reading the original thread; operatorCorrection is Kevin's statement."}))
+}
+
 fn snapshot(c: &Connection) -> Result<Value, String> {
     let a = account(c)?;
     ensure(c, &a.id)?;

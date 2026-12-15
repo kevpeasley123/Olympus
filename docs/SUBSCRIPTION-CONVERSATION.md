@@ -1,5 +1,10 @@
 # Subscription text conversation
 
+An initialized Claude session may report a provider-managed API retry. The
+adapter checks the session, attempt, delay and error fields and lets the same
+request continue within its existing deadline. A notice cannot supply output,
+extend the deadline, grant overage permission or start a second request.
+
 ## Account and spending boundary
 
 Codex and Claude Code reasoning use provider-owned CLI sign-in and an explicit
@@ -23,6 +28,12 @@ and hooks without changing the user's Claude configuration. Successful result
 acceptance additionally requires explicit telemetry showing no overage in use and
 organization-level disabled state. This retrospective check cannot undo provider
 work already accepted and does not substitute for the operator's account setting.
+
+## Chat selection
+
+Codex chat accepts only `gpt-6.1-sol` or `gpt-6.3-astra`. Existing Codex choices without a model field retain Sol. A different model requires an explicit choice. The conversation captures its destination before checking local skill matches. Any skill approval binds the exact provider and model. A selection change during review applies to future turns. Olympus requests the selected model at thread creation and again at turn start. A model mismatch at thread creation fails before the prompt is sent. Availability depends on the account and runtime.
+
+This choice leaves analysis, scheduled work, brief configuration, memory processing and coding delegation unchanged. Skill suggestions are local. They do not request generation or bypass the account checks.
 
 ## Process and protocol ownership
 
@@ -50,6 +61,17 @@ fallback. See `MODEL-ROUTING.md` and `BRIEFING-SYNTHESIS.md`.
 Paid realtime voice/transcription remains denied. Local Whisper/Kokoro is independent
 of subscription reasoning. ElevenLabs retains its separate included-character and
 no-overage preflight; its account inspection remains available.
+
+When automatic local speech is enabled, a fresh harness brief can start one
+offline Kokoro process alongside the writer. It receives no text in advance.
+Only local synthesis can consume it. A preparation error leaves ordinary cold
+startup available. Unused workers expire in 90 seconds, release on an aborted
+brief, or clear five seconds after handoff. No worker is started for previews.
+Long briefs play in order over a Tauri channel with one completion receipt.
+The splitter preserves whole sentences and checks the joined text. Short
+responses use one clip. Cancellation is scoped to the active stream. The
+native check in `scripts/check-native-brief.ps1` uses a separate, muted test
+profile. Its playback events cannot establish whether someone heard the audio.
 
 ## Acceptance and legacy connection controller
 

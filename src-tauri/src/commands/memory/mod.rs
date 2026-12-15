@@ -1,11 +1,12 @@
 //! Curated memory is quoted evidence. Indexing grants no execution authority.
 mod index;
-mod record;
+mod orbit_excerpt;
+pub(super) mod record;
 mod retrieve;
 #[cfg(test)]
 mod tests;
 use notify::Watcher;
-pub use retrieve::{Packet, Query};
+pub use retrieve::{Packet, Query, Source};
 use rusqlite::{params, OptionalExtension};
 use std::{
     collections::HashSet,
@@ -161,6 +162,25 @@ pub async fn memory_preview(
         .await
         .map_err(|_| "Memory preview task failed")?
 }
+/// Local inspection only. Never routes through the assistant or saves a receipt.
+#[tauri::command]
+pub async fn memory_orbit_excerpt(
+    memory: State<'_, MemoryService>,
+    revision: String,
+) -> Result<Option<orbit_excerpt::Excerpt>, String> {
+    let reader = memory.reader();
+    tauri::async_runtime::spawn_blocking(move || {
+        let ready = reader.health.lock().is_ok_and(|h| matches!(h.state.as_str(), "ready" | "partial"));
+        if !ready {
+            return None;
+        }
+        let connection = index::reader(&reader.path).ok()?;
+        orbit_excerpt::find(&connection, &reader.vault, &revision)
+    })
+    .await
+    .map_err(|_| "The excerpt is unavailable.".into())
+}
+
 #[tauri::command]
 pub fn memory_rebuild(memory: State<MemoryService>) -> Result<(), String> {
     memory

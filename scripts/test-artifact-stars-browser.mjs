@@ -1,0 +1,104 @@
+// A synthetic desktop scene. No connection to Tauri, the vault, or Gmail.
+import {chromium} from 'playwright';
+import assert from 'node:assert/strict';
+import {mkdir} from 'node:fs/promises';
+const base=process.argv[2]??'http://127.0.0.1:31432';
+const out='output/artifact-stars';
+await mkdir(out,{recursive:true});
+const browser=await chromium.launch({channel:'msedge',args:['--mute-audio']});
+try {
+for(const [width,height,reduce] of [[1440,960,false],[1280,800,true],[1280,720,false]]){
+ const page=await browser.newPage({viewport:{width,height},reducedMotion:reduce?'reduce':'no-preference'});
+ page.setDefaultTimeout(6500);
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort());
+ await page.goto(base+'/harness/command-agent-harness.html?flagship&workspace&star-demo&scenario=idle'+(width===1280&&height===800?'&dense-vault':''));
+ await page.waitForSelector('html[data-visual-ready]',{timeout:80000});
+ await page.waitForTimeout(650);
+ const sky=page.locator('.command-instrument[data-flagship]');
+ const browse=sky.getByRole('button',{name:'Explore stars'});
+ await browse.waitFor();
+ const screenshot=name=>page.screenshot({path:out+'/'+name+'-'+width+'x'+height+'.png'});
+ await screenshot('idle');
+ const wave=sky.locator('.olympus-signal').first();
+ const send=kind=>page.evaluate(k=>window.starDemo(k),kind);
+ const pulses=()=>sky.locator('canvas[data-source-pulses]').first().getAttribute('data-source-pulses');
+ assert.equal(await pulses(),'0');
+ await send('request');
+ await sky.getByText('Requested', {exact:true}).first().waitFor();
+ assert.equal(await pulses(),'0');
+ await send('read');
+ await page.waitForFunction(()=>Number(document.querySelector('canvas[data-source-pulses]')?.dataset.sourcePulses)>0);
+ const strip=sky.locator('.star-work').getByRole('button',{name:/Athena.*Read.*Field notes/});
+ await strip.waitFor();await page.waitForTimeout(500);await screenshot('working');
+ const box=await strip.boundingBox(),scope=await sky.boundingBox(),sound=await wave.boundingBox();
+ assert(box&&box.x>=scope.x&&box.x+box.width<=scope.x+scope.width);
+ assert(box.y+box.height<sound.y+sound.height/2,'must clear the voice signal');
+ await strip.click();
+ const panel=page.getByRole('region',{name:'Star details'});
+ await panel.getByText('Research / Workshops / Field notes.md',{exact:true}).waitFor();
+ await panel.getByRole('button',{name:'Open note'}).waitFor();
+ await screenshot('note');
+ await page.keyboard.press('Escape');
+ await panel.waitFor({state:'hidden'});
+ // Hit the physical star using its projected location, not a synthetic DOM click.
+ const canvas=sky.locator('canvas[data-star-point]').first();
+ await page.waitForFunction(()=>document.querySelector('canvas[data-star-point]')?.dataset.starPoint);
+ const point=await canvas.evaluate(c=>{
+   const b=c.getBoundingClientRect(),[x,y]=c.dataset.starPoint.split(',').map(Number);
+   return {x:b.left+(1+x)*b.width/2,y:b.top+(1-y)*b.height/2};
+ });
+ await page.mouse.move(point.x,point.y);
+ await sky.locator('.star-tooltip').filter({hasText:'Note · Field notes'}).waitFor();
+ if(!reduce){
+   await page.waitForTimeout(1200);
+   const next=await canvas.getAttribute('data-star-point');
+   const left=await canvas.boundingBox();
+   assert(Math.abs(left.x+(1+Number(next.split(',')[0]))*left.width/2-point.x)<1.5,'hovered node should stay under the pointer');
+ }
+ await page.mouse.click(point.x,point.y);
+ await panel.getByText('Research / Workshops / Field notes.md',{exact:true}).waitFor();
+ await panel.getByRole('button',{name:'Back to parent'}).click();
+ await panel.getByRole('heading',{name:'Workshops'}).waitFor();
+ await page.keyboard.press('Escape');
+ await panel.waitFor({state:'hidden'});
+ await send('edit');await sky.locator('.star-work').getByRole('button',{name:/Hephaestus.*Edited.*layout.ts/}).waitFor();
+ await page.waitForTimeout(925);await screenshot('parallel');
+ await send('fail');await sky.locator('.star-work').getByRole('button',{name:/Athena.*Failed/}).waitFor();
+ await send('done');
+ await sky.locator('.star-work').waitFor({state:'hidden'});
+ await page.waitForFunction(()=>document.querySelector("canvas[data-source-pulses]")?.dataset.sourcePulses==="0",undefined,{timeout:1150});
+ await browse.focus();await page.keyboard.press('Enter');
+ const search=page.getByRole('searchbox',{name:'Find a star'});
+ await search.fill('Workshops');
+ await panel.getByRole('button',{name:/Folder.*Workshops/}).first().click();
+ await panel.getByRole('button',{name:/Field notes.md/}).first().waitFor();
+ await screenshot('folder');
+ await page.keyboard.press('Escape');
+ await browse.click();
+ await search.fill('layout.ts');
+ await panel.getByRole('button',{name:/File.*layout.ts/}).click();
+ await panel.getByText(/Olympus \/ src \/ layout.ts/).waitFor();
+ assert.equal(await panel.getByRole('button',{name:'Open note'}).count(),0);
+ await panel.getByRole('button',{name:'Back to parent'}).click();
+ await panel.getByRole('heading',{name:'src',exact:true}).waitFor();
+ await panel.getByRole('button',{name:'Back to parent'}).click();
+ await panel.getByRole('button',{name:'View project note'}).click();
+ await panel.getByText('project-0.md',{exact:true}).waitFor();
+ await page.keyboard.press('Escape');
+ await browse.click();
+ await search.fill("Workshops");
+ await panel.getByRole('button',{name:/Folder.*Workshops/}).first().click();
+ await panel.locator('.star-history').getByText(/Athena.*Failed/).waitFor();
+ await page.keyboard.press('Escape');
+ await browse.click();
+ await search.fill('workshop-layout');
+ await panel.getByRole('button',{name:/Folder.*workshop-layout/}).click();
+ await panel.getByText(/2 uncommitted paths/).waitFor();
+ await screenshot('worktree');
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ assert.deepEqual(errors,[]);
+ await page.close();
+ console.log('PASS',width,height,reduce?'reduced':'motion');
+}
+} finally {await browser.close()}

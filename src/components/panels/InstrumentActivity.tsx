@@ -33,7 +33,7 @@ export function InstrumentActivity({missions,assets,onInspect,vaultStatus}:{vaul
     </select></label>
     {missions.filter(m=>m.status==="running"||m.status==="waiting").map(m=><p key={m.id}>{m.title} · {m.status}</p>)}
     <ol aria-label="Source access history">{events.map((e,i)=><li key={e.at+"-"+i}>
-      {PANTHEON_FIGURES.find(f=>f.agent===e.actor)?.name??e.actor} → {e.source} · {!e.success?"unavailable":e.operation==="cite"?"cited source":"read source"} <small>{e.run}</small>
+      {PANTHEON_FIGURES.find(f=>f.agent===e.actor)?.name??e.actor} → {e.source} · {!e.success?"unavailable":e.operation==="cite"?"cited source":e.operation==="edit"?"edited source":"read source"} <small>{e.run}</small>
     </li>)}</ol>
     {!events.length && <p>No observed source interactions in this session.</p>}
   </div></Modal>;

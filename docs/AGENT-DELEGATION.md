@@ -338,6 +338,14 @@ review and merge stay in the Project tab. "Approve" and "cancel" are matched
 only as a whole short message while a proposal is waiting, and only Kevin's own
 text reaches the matcher. A lapsed proposal is prepared again and asked again.
 
+Chat offers are local to their saved conversation and bound to the immediately
+preceding assistant message's ID and text. Intervening conversation brings the
+offer back for another decision. An attachment cannot approve work. Switching
+chats preserves each outstanding offer separately. Deleting a chat clears its
+pending offer and suppresses late replies without stopping an approved run.
+The Project tab remains the durable record. A restart drops chat offers.
+The browser navigation test uses synthetic IPC for this path.
+
 The revision is the loop's one retry (`revision_due` in `delegation.rs`): it
 exists only for a run in `awaiting_review` whose newest result for some check
 is a failure, and only until a `revision_requested` event is recorded, which

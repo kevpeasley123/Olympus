@@ -14,6 +14,9 @@ use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use super::persistence::Db;
+#[path="tool_activity.rs"]
+mod tool_activity;
+pub(crate) use tool_activity::ToolActivity;
 
 pub const EVENT_NAME: &str = "agent-event";
 const SUMMARY_LIMIT: usize = 160;
@@ -80,10 +83,10 @@ fn olympus_tool(tool: &str, input: &Value) -> String {
     let about = |verb: &str| text_field(input, "query").map_or(verb.to_string(), |query| format!("{verb} for {query}"));
     match tool {
         "search_mail" => about("Searched mail"),
-        "read_mail_thread" => "Read a mail thread".into(),
+        "read_mail_thread" => "Requested read of a mail thread".into(),
         "recall_memory" => about("Recalled memory"),
         "search_vault" => about("Searched the vault"),
-        "read_vault_note" => format!("Read {}", text_field(input, "path").map(file_name).unwrap_or("a vault note")),
+        "read_vault_note" => format!("Requested read of {}", text_field(input, "path").map(file_name).unwrap_or("a vault note")),
         "list_projects" => "Checked the project list".into(),
         "recent_activity" => "Checked what changed recently".into(),
         other => format!("Used {other}"),
@@ -93,9 +96,9 @@ fn olympus_tool(tool: &str, input: &Value) -> String {
 fn tool_use(name: &str, input: &Value, subagent: bool) -> Draft {
     let path = ["file_path", "notebook_path", "path"].iter().find_map(|key| text_field(input, key));
     let mut event = match name {
-        "Read" => draft("file_read", format!("Read {}", path.map(file_name).unwrap_or("a file")), subagent),
+        "Read" => draft("file_read", format!("Requested read of {}", path.map(file_name).unwrap_or("a file")), subagent),
         "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => {
-            draft("file_edit", format!("Edited {}", path.map(file_name).unwrap_or("a file")), subagent)
+            draft("file_edit", format!("Requested edit of {}", path.map(file_name).unwrap_or("a file")), subagent)
         }
         "Glob" | "Grep" => {
             draft("search", format!("Searched for {}", text_field(input, "pattern").unwrap_or("a pattern")), subagent)
@@ -166,7 +169,7 @@ pub fn normalize_claude_value(value: &Value) -> Vec<Draft> {
                 _ => None,
             })
             .collect(),
-        // Only failures are worth a line; a success is implied by the next step.
+        // The stateless view cannot confirm results. ToolActivity pairs live calls.
         Some("user") => blocks()
             .iter()
             .filter(|block| {
@@ -304,6 +307,7 @@ pub fn job_event(record: &super::models::RequestRecord) -> Option<Draft> {
         "failed" => draft("error", format!("Stopped {label}"), false),
         "blocked" => draft("error", format!("Blocked {label}"), false),
         "cancelled" => draft("error", format!("Cancelled {label}"), false),
+        "interrupted" => draft("error", format!("Interrupted {label}"), false),
         _ => {
             let model = if record.requested_model.is_empty() { "the selected model" } else { &record.requested_model };
             return Some(draft("run_started", format!("{label} on {model}"), false));
@@ -326,8 +330,32 @@ pub fn record_job(record: &super::models::RequestRecord) {
     }
 }
 
-pub fn record_claude_line(app: &AppHandle, run_id: &str, agent: &str, line: &str) {
-    record(app, run_id, "claude-code", agent, normalize_claude_line(line));
+/// Startup has already marked abandoned model requests interrupted. Close only
+/// their unfinished activity streams too; retained outcomes and other run types
+/// remain untouched. No model work is restarted, and repeated recovery is inert.
+pub fn recover_interrupted_jobs(connection: &Connection) -> rusqlite::Result<usize> {
+    let pending = {
+        let mut query = connection.prepare(
+            "SELECT e.run_id,e.engine,e.agent FROM agent_events e JOIN model_requests m ON m.id=e.run_id \
+             WHERE json_extract(m.record_json,'$.status')='interrupted' AND e.subagent=0 \
+             AND e.id=(SELECT max(last.id) FROM agent_events last WHERE last.run_id=e.run_id AND last.subagent=0) \
+             AND e.kind NOT IN ('result','error') ORDER BY e.id",
+        )?;
+        let rows = query.query_map([], |row| Ok((row.get::<_,String>(0)?, row.get::<_,String>(1)?, row.get::<_,String>(2)?)))?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    for (id, engine, agent) in &pending {
+        let mut event = draft("error", "Interrupted when Olympus restarted".into(), false);
+        event.detail = Some(serde_json::json!({"reason":"application_restarted"}).to_string());
+        insert(connection, id, engine, agent, &event)?;
+    }
+    Ok(pending.len())
+}
+
+pub fn record_claude_line(app: &AppHandle, run_id: &str, agent: &str, line: &str, observer: &mut ToolActivity) {
+    if let Ok(frame) = serde_json::from_str::<Value>(line) {
+        record(app, run_id, "claude-code", agent, observer.observe(&frame));
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, PartialEq)]
@@ -416,13 +444,13 @@ mod tests {
         ])));
         let seen: Vec<(&str, &str)> = events.iter().map(|e| (e.kind, e.summary.as_str())).collect();
         assert_eq!(seen, vec![
-            ("file_read", "Read main.rs"),
-            ("file_edit", "Edited lib.rs"),
+            ("file_read", "Requested read of main.rs"),
+            ("file_edit", "Requested edit of lib.rs"),
             ("search", "Searched for fn main"),
             ("command", "Ran cargo test --lib"),
             ("subagent_started", "Started a helper: Check the migrations"),
             ("tool_call", "Searched mail for keyboard order"),
-            ("tool_call", "Read Olympus.md"),
+            ("tool_call", "Requested read of Olympus.md"),
             ("tool_call", "Checked the project list"),
             ("tool_call", "Called lookup on other"),
             ("tool_call", "Used WebSearch"),
@@ -517,12 +545,40 @@ mod tests {
         assert_eq!((blocked.kind, blocked.summary.as_str()), ("error", "Blocked Briefing investigation"));
         assert!(blocked.detail.as_ref().unwrap().contains("allowance ceiling"));
 
+        job.status = "interrupted".into();
+        job.error_code = Some("application_restarted".into());
+        let interrupted = job_event(&job).unwrap();
+        assert_eq!(interrupted.kind, "error", "an interrupted job must not restart its activity indicator");
+        assert!(interrupted.detail.as_ref().unwrap().contains("application_restarted"));
+
         assert_eq!(job_engine("codex-subscription"), "codex");
         assert_eq!(job_engine("claude-subscription"), "claude-code");
         assert_eq!(job_engine("ollama"), "ollama");
         assert_eq!(job_agent("research_verification"), "research");
         assert_eq!(job_agent("claim_verification"), "verification");
         assert_eq!(job_agent("memory_contribution"), "olympus");
+    }
+
+    #[test]
+    fn startup_closes_only_interrupted_job_activity_once() {
+        let connection = db();
+        for (id, status) in [("lost", "interrupted"), ("old-outcome", "interrupted"), ("active", "started"), ("finished", "completed"), ("silent", "interrupted")] {
+            connection.execute("INSERT INTO model_requests(id,record_json) VALUES (?1,?2)", params![id, json!({"status":status}).to_string()]).unwrap();
+            if id != "silent" { insert(&connection,id,"claude-code","olympus",&draft("run_started","Original work".into(),false)).unwrap(); }
+        }
+        insert(&connection,"old-outcome","claude-code","olympus",&draft("result","Actual outcome".into(),false)).unwrap();
+        insert(&connection,"lost","claude-code","olympus",&draft("result","Only helper finished".into(),true)).unwrap();
+        insert(&connection,"unrelated","codex","research",&draft("run_started","Other work".into(),false)).unwrap();
+        let before = list(&connection,None,None,None).unwrap();
+        assert_eq!(recover_interrupted_jobs(&connection).unwrap(),1);
+        let after = list(&connection,None,None,None).unwrap();
+        assert_eq!(&after[..before.len()],before.as_slice(),"retain all original evidence");
+        let ended=after.last().unwrap();
+        assert_eq!((ended.run_id.as_str(),ended.kind.as_str(),ended.engine.as_str(),ended.agent.as_str()),("lost","error","claude-code","olympus"));
+        assert!(!ended.subagent);
+        assert!(ended.detail.as_ref().unwrap().contains("application_restarted"));
+        assert_eq!(recover_interrupted_jobs(&connection).unwrap(),0);
+        assert_eq!(list(&connection,None,None,None).unwrap(),after);
     }
 
     #[test]
@@ -546,6 +602,33 @@ mod tests {
         let codex = &totals[1];
         assert_eq!((codex.engine.as_str(), codex.runs, codex.failed), ("codex", 1, 0));
         assert!((codex.seconds - 72.81).abs() < 0.01 && codex.reported_cost_usd == 0.0);
+    }
+
+    #[test]
+    fn correlated_history_survives_feed_rollover_without_tool_output() {
+        let c=db();
+        let mut monitor=ToolActivity::default();
+        let file="Research/Workshops/Field notes.md";
+        let frames=[
+            json!({"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__olympus__read_vault_note","id":"inspect","input":{"path":file}}]}}),
+            json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"inspect","content":json!({"path":file,"content":"DO_NOT_STORE"}).to_string()}]}}),
+            json!({"type":"result","subtype":"success","is_error":false}),
+        ];
+        for frame in frames {
+            for draft in monitor.observe(&frame){
+                insert(&c,"target","claude-code","research",&draft).unwrap();
+            }
+        }
+        for _ in 0..250{
+            insert(&c,"another","claude-code","verification",&draft("message","Other work".into(),false)).unwrap();
+        }
+        assert!(!list(&c,None,None,None).unwrap().iter().any(|e|e.run_id=="target"));
+        let rows=list(&c,Some("target"),None,None).unwrap();
+        assert_eq!(rows.iter().map(|e|e.kind.as_str()).collect::<Vec<_>>(),["tool_call","source_read","result"]);
+        let encoded=serde_json::to_string(&rows).unwrap();
+        assert!(!encoded.contains("DO_NOT_STORE"));
+        assert_eq!(rows[1].path.as_deref(),Some(file));
+        assert!(rows[1].detail.is_none());
     }
 
     #[test]

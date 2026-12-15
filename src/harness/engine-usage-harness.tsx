@@ -2,6 +2,7 @@ import {unavailableUsage} from "../services/usage";
 import {usageManagementFixture} from "../services/usageManagementFixture";
 import {usageFixture} from "../services/usageFixture";
 import {createRoot} from "react-dom/client";
+import {useState} from "react";
 
 import {UsageSummary} from "../components/panels/UsageSummary";
 
@@ -17,13 +18,14 @@ let calls = 0;
 const routingFixture=new URLSearchParams(location.search).has("routing");
 const routeSettings:Record<string,string>={"briefing.provider.v1":"codex","briefing.workflow.v1":"investigative","chatMemory.provider.v1":"claude-code"};
 const routeWrites:unknown[]=[];
-Object.assign(window,{routeSettings,routeWrites});
+const routeFailures={nextSave:false};
+Object.assign(window,{routeSettings,routeWrites,routeFailures});
 
 Object.assign(window, {__TAURI_INTERNALS__: {invoke: async (command: string,args?:{settings?:Record<string,string>}) => {
 
   if(routingFixture){
-    if(command==="load_persisted_state")return {settings:{...routeSettings}};
-    if(command==="save_settings"){routeWrites.push(args?.settings);Object.assign(routeSettings,args?.settings);return;}
+    if(command==="load_engine_settings")return {...routeSettings};
+    if(command==="save_settings"){if(routeFailures.nextSave){routeFailures.nextSave=false;throw new Error("Synthetic settings save failure");}routeWrites.push(args?.settings);Object.assign(routeSettings,args?.settings);return;}
     if(command==="codex_subscription_authorization")return {statement:"Synthetic account confirmation",confirmed:true,email:"fixture@example.invalid"};
     if(command==="claude_subscription_authorization")return {statement:"Synthetic account confirmation",confirmedAt:"2026-11-08T17:00:00Z",email:"fixture@example.invalid"};
   }
@@ -83,12 +85,19 @@ const telemetryCalls: string[]=[];
 Object.assign(window,{telemetryCalls});
 const telemetryApi={available:true,async read(provider:string){telemetryCalls.push(provider);await new Promise(resolve=>setTimeout(resolve,150));const base=unavailableUsage.find(s=>s.provider===provider)!;return provider==="Claude"?{...base,status:"unsupported" as const,detail:"Use the account usage page"}:telemetryCalls.filter(p=>p===provider).length>1?{...base,status:"failed" as const,detail:"Synthetic connection failure"}:{...base,status:"ready" as const,observedAt:new Date().toISOString(),balance:provider==="ElevenLabs"?{value:72000,unit:"characters",period:"Current billing period remaining"}:null,windows:[{label:"5-hour window",remaining:{value:72,unit:"%",period:"5 hours"},resetsAt:null}]};}};
 const populated = location.search.includes("populated");
+function NavigationFixture(){
+ const [active,setActive]=useState(true);
+ return <><button onClick={()=>setActive(!active)}>Switch workspace</button>
+   <UsageSummary layout="dock" telemetryApi={telemetryApi} autoRefresh active={active}/>
+ </>;
+}
 
 createRoot(document.getElementById("root")!).render(<main style={{maxWidth:740,margin:"24px auto",padding:20}}>
 
   <p className="eyebrow">Synthetic acceptance · no provider calls</p><h2>Olympus usage &amp; engines</h2>
 
-  <section className="command-brief" style={{maxWidth:380}}><h3>Mission brief</h3><p>No active missions reported.</p></section><UsageSummary layout={new URLSearchParams(location.search).has("dock")?"dock":"widget"} telemetryApi={telemetryApi} managementApi={usageManagementFixture} previewLabel="Synthetic usage fixture / no provider calls" snapshots={populated ? synthetic : undefined}/>
+  <section className="command-brief" style={{maxWidth:380}}><h3>Mission brief</h3><p>No active missions reported.</p></section>
+  {location.search.includes("navigation")?<NavigationFixture/>:<UsageSummary layout={new URLSearchParams(location.search).has("dock")?"dock":"widget"} telemetryApi={telemetryApi} managementApi={usageManagementFixture} previewLabel="Synthetic usage fixture / no provider calls" snapshots={populated ? synthetic : undefined}/>}
 
   <section className="preferences-section" style={{marginTop:24}}><EngineSettings/></section>
 

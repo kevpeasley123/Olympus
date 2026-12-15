@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::State;
 
+pub const CODEX_SOL: &str = "gpt-6.1-sol";
+pub const CODEX_ASTRA: &str = "gpt-6.3-astra";
 pub const PRIMARY_MODEL: &str = "gpt-6-sol";
 pub const DEEP_MODEL: &str = "gpt-6-astra";
 pub const CLAUDE_MODEL: &str = "claude-opus-5";

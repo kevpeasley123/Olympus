@@ -3,7 +3,7 @@ import {createPortal} from "react-dom";
 import {MemoryEvidence} from "./MemoryEvidence";
 import {loadModelCatalog,loadModelDiagnostics,saveModelSelection,useModelSelection,type ModelCatalog,type ModelCapability,type ModelScope,type ModelRequest} from "../../services/modelRouting";
 import {isTauriRuntime} from "../../services/launcher";
-import {CLAUDE_SUBSCRIPTION_MODELS,selectConversationProvider,useConversationChoice} from "../../services/conversationProvider";
+import {CODEX_SUBSCRIPTION_MODELS,CLAUDE_SUBSCRIPTION_MODELS,selectConversationProvider,useConversationChoice} from "../../services/conversationProvider";
 import {confirmClaudeSubscription,loadClaudeAuthorization,type ClaudeSubscriptionAuthorization} from "../../services/engines";
 import {loadCodexAuthorization,confirmCodexSubscription,type CodexSubscriptionAuthorization} from "../../services/engines";
 import {routeLabel} from "../../services/routeLabel";
@@ -21,20 +21,24 @@ export function ModelRouteControl({disabled=false}:{disabled?:boolean}) {
  const choice=useConversationChoice();
  const codex=choice?.provider==="codex";
  const subscription=choice?.provider==="claude-code"||codex;
+ const codexModel=CODEX_SUBSCRIPTION_MODELS.find(m=>m.id===choice?.codexModel)??CODEX_SUBSCRIPTION_MODELS[0];
  const claudeModel=CLAUDE_SUBSCRIPTION_MODELS.find(m=>m.id===choice?.claudeModel)??CLAUDE_SUBSCRIPTION_MODELS[1];
  const [claude,setClaude]=useState<ClaudeSubscriptionAuthorization|null>(null);
  const [codexAuth,setCodexAuth]=useState<CodexSubscriptionAuthorization|null>(null);
  const refresh=()=>{
   if(desktop)loadClaudeAuthorization().then(setClaude,()=>setClaude(null));
   if(desktop)loadCodexAuthorization().then(setCodexAuth,()=>setCodexAuth(null));
-  return loadModelCatalog().then(value=>{setCatalog(value);setError(null);}).catch(()=>setError("Model catalog unavailable. Try again."));
+  return loadModelCatalog().then(value=>{setCatalog(value);setError(null);}).catch(()=>{
+   setCatalog(null);
+   setError("Model catalog unavailable. Try again.");
+  });
  };
  useEffect(()=>{void refresh();},[]);
  useEffect(()=>{if(disabled)setOpen(false);},[disabled]);
  const current=catalog?.routes.find(r=>r.capability===selection.capability);
  const defaultName=catalog?.routes.find(r=>r.capability===catalog.defaultCapability)?.label??"the configured default";
  const suffix=subscription?((codex?codexAuth?.confirmed:claude?.confirmedAt)?"Subscription":"Confirm account"):!choice?"Choose":!catalog?"Loading":!current?.available?"Unavailable":selection.scope==="chat"?"This chat":selection.capability===catalog.defaultCapability?"Default":"Next answer";
- const triggerLabel=codex?"Codex":subscription?claudeModel.label:!choice?"Model":current?.label??(error?"Models":"Model");
+ const triggerLabel=codex?codexModel.label:subscription?claudeModel.label:!choice?"Model":current?.label??(error?"Models":"Model");
  const close=(focus=false)=>{returnFocus.current=focus;setOpen(false);};
  useLayoutEffect(()=>{if(!saving){if(!open&&returnFocus.current){returnFocus.current=false;trigger.current?.focus();}else if(open&&scopeFocus.current){scopeFocus.current.focus();scopeFocus.current=null;}}},[open,saving]);
  useLayoutEffect(()=>{
@@ -76,7 +80,7 @@ export function ModelRouteControl({disabled=false}:{disabled?:boolean}) {
   setError(null);selectConversationProvider("claude-code",id);
   if(claude?.confirmedAt)close(true);
  }
- function chooseCodex(){setError(null);selectConversationProvider("codex");if(codexAuth?.confirmed)close(true);}
+ function chooseCodex(id:string){setError(null);selectConversationProvider("codex",undefined,id);if(codexAuth?.confirmed)close(true);}
  async function confirmClaude(){
   if(!claude)return;setSaving(true);setError(null);
   try{setClaude(await confirmClaudeSubscription(claude.statement));close(true);}
@@ -108,7 +112,10 @@ export function ModelRouteControl({disabled=false}:{disabled?:boolean}) {
      <span className="model-picker-copy"><strong>{model.label}</strong><small>{model.description}</small></span>
      <span className="model-provider">Claude</span><span className="model-check" aria-hidden="true">{choice?.provider==="claude-code"&&claudeModel.id===model.id?'✓':''}</span>
     </button>)}
-    <button type="button" role="radio" aria-checked={codex} disabled={saving||!desktop} onClick={()=>chooseCodex()}><span className="model-picker-copy"><strong>Codex · GPT-6.1 Sol</strong><small>Uses your confirmed ChatGPT subscription account</small></span><span className="model-provider">ChatGPT</span><span className="model-check" aria-hidden="true">{codex?'✓':''}</span></button>
+    {CODEX_SUBSCRIPTION_MODELS.map(model=><button type="button" role="radio" key={model.id} title={model.id} aria-checked={codex&&codexModel.id===model.id} disabled={saving||!desktop} onClick={()=>chooseCodex(model.id)}>
+      <span className="model-picker-copy"><strong>Codex · {model.label}</strong><small>Subscription chat only</small></span>
+      <span className="model-provider">ChatGPT</span><span className="model-check" aria-hidden="true">{codex&&codexModel.id===model.id?"✓":""}</span>
+    </button>)}
    </div>
    {choice?.provider==="claude-code"&&claude&&!claude.confirmedAt&&<div className="model-picker-confirm" role="group" aria-label="Confirm Claude usage credits are off">
     <p>Confirm once extra usage is off at claude.ai. Olympus binds confirmation to the subscription account signed in now and stops if Claude reports overage.</p>

@@ -1,0 +1,33 @@
+[
+  {
+    "id":"exhibit",
+    "planning":"I want the audio tour to work for people who arrive alone. The quietest visitor in the room matters more to me than the launch photos.",
+    "earlierBrief":"Last week we considered a launch party. No event has been agreed.",
+    "sources":[
+      {"tool":"read_vault_note","reference":"Tour.md","text":"Every group so far has found the play button, but the guide always demonstrated it first. Nobody has tried the entrance alone."},
+      {"tool":"read_mail_thread","reference":"thread-museum","text":"Curator, Tuesday. A volunteer could try the entrance before the crowd comes in on Friday. I need to know by 3 PM Thursday if you'd like me to ask. They haven't agreed yet."},
+      {"tool":"read_mail_thread","reference":"thread-catering","text":"Tuesday. Early-bird pricing ends this afternoon for reception catering."}
+    ]
+  },
+  {
+    "id":"retired",
+    "planning":"I want the language lessons to help listeners distinguish two similar sounds. The instructor should be able to tell whether people heard the difference or guessed based on the pictures.",
+    "earlierBrief":"On Monday a supplier had offered an improved projector.",
+    "correction":{"on":"2027-02-08","sourceMessageId":"saved-operator-2","text":"I declined the projector. Stop bringing it up. Keep the next trial simple."},
+    "sources":[
+      {"tool":"read_vault_note","reference":"Lesson.md","text":"The picture of the intended word appeared before each recording. In the first lesson everyone chose the intended word. We have no audio-only results."},
+      {"tool":"read_mail_thread","reference":"thread-projector","text":"Monday morning. Our projector discount expires Wednesday."},
+      {"tool":"read_mail_thread","reference":"thread-instructor","text":"Monday afternoon. I have copies of all the sound clips without slides if useful. No new session is booked."}
+    ]
+  },
+  {
+    "id":"transfer",
+    "planning":"I'd like more readers to finish the history walks. We should understand where they lose interest before commissioning new chapters.",
+    "earlierBrief":"On Monday we went through the visitor numbers. There has been no new field work since.",
+    "sources":[
+      {"tool":"read_vault_note","reference":"Walks.md","text":"Seven of ten visitors left the route just after the bridge. The next sign was around a blind corner. We don't know why they left."},
+      {"tool":"read_vault_note","reference":"Transit.md","text":"A case study in a railway station found that a small advance sign before a blind turn reduced wrong turns. This was one station, with commuters."},
+      {"tool":"read_vault_note","reference":"Chapters.md","text":"A writer has proposed a dramatic new chapter about the bridge. No commission has been approved."}
+    ]
+  }
+]

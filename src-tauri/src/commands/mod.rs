@@ -1,4 +1,6 @@
 pub mod resource_intake;
+pub mod armory_recall;
+pub mod armory_export;
 pub mod organizer_store;
 pub mod organizer;
 pub mod organizer_lifecycle;
@@ -12,6 +14,9 @@ pub mod agent_events;
 pub mod agent_profiles;
 pub mod tool_server;
 pub mod skill_runner;
+pub(crate) mod brief_chat_receipts;
+pub(crate) mod brief_mail_sources;
+pub(crate) mod brief_claim_audit;
 pub mod delegation;
 pub mod engines;
 pub mod subscription;
@@ -88,6 +93,7 @@ pub mod project_review;
 pub mod local_speech;
 
 pub(crate) mod briefing_vault_context;
+pub(crate) mod briefing_preferences;
 pub mod x_import;
 pub mod loops;
 pub mod expectations;

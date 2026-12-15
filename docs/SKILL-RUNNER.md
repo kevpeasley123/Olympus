@@ -1,5 +1,11 @@
 # Skill runner
 
+`list_skill_runs` optionally takes an exact `runId` for an on-demand retained
+result lookup. Without it, the existing bounded recent-run list is unchanged.
+The chat's briefing details additionally require matching message/run identity,
+completed opening-brief status and exact spoken prose. Reading details causes
+no generation, chat write or playback.
+
 A skill is a contract: a goal, the tools it may use, a budget and a test of its
 answer. The runner starts the selected engine in tool mode with Olympus's own
 read-only tools ([OLYMPUS-TOOLS.md](OLYMPUS-TOOLS.md)), passes every step to the
@@ -62,6 +68,15 @@ that run exactly as the interface would, with the same catalog, bounds and
 account checks; the file is consumed and `<name>.result` holds `started <run id>`
 or `refused <reason>`. It exists so a run can be started and its recorded result
 read without someone at the window. Release builds do not contain it.
+For an `opening-brief` or read-only `answer-from-sources` comparison, `diagnosticModel` may name a model in
+the existing Claude allowlist. All subscription/account checks remain active;
+this per-run override does not change the saved model selection. A completed
+inbox run is not published to a conversation or spoken automatically.
+For a local rewrite diagnosis, place `<run id>.trace-request` in that inbox
+before the engine turn returns. Debug builds then retain each turn's complete
+prompt and draft in create-only `<run id>.turn-<number>.trace` files, with size
+bounds. This is explicit per-run private diagnostic storage, not a source export
+or an additional inference call. Ordinary runs and release builds do not trace.
 A file of the form `{"chat": "question"}` instead runs one conversation turn
 through the same command the chat uses, with a one-message history; nothing is
 saved to a chat, and `<name>.result` holds the model and the reply.
@@ -116,6 +131,12 @@ answer. A revision round costs two more engine runs on Kevin's subscription.
 
 ## Tool mode keeps every subscription check
 
+Opening briefs may retain a bounded optional request from an explicit refresh.
+No question is required on ordinary opening. The request stays in the run record
+and enters the prompt as data; it grants no tool or write capability. The briefing
+schema is presented with supporting items before the spoken paragraph, while its
+validation contract and ordinary JSON serialization remain unchanged.
+
 `run_agent` uses the same hardened transport as subscription chat and jobs. A
 tool run still requires the operator's account confirmation, a matching signed-in
 account, no API key, the selected model, and Claude's own evidence that usage
@@ -139,6 +160,30 @@ credits are off. Tool mode changes only this:
 
 Text-only launches are unchanged and still refuse every tool signal.
 
+## Development spoken-claim audit
+
+The debug build can opt into an experimental opening-brief check with the
+local app-data marker `dev-inbox/spoken-claim-audit.enabled`. It is off by
+default and unavailable in release builds. Remove the marker after a trial.
+The existing read-only verification profile checks every exact spoken unit;
+raw coverage rejects missing, extra or substituted verdicts before schema
+normalization. Mail citations require the verifier's own successful reads.
+Source concerns share the existing single revision allowance with editorial
+repairs, and revised speech must pass a fresh check.
+The final check retains bounded, deduplicated source pointers from the first
+validated audit as well as the revised author's citations. Only tool and reference
+are carried forward; earlier verdicts, basis text and excerpts do not certify the
+revision. The final verifier must read original sources itself.
+The audit uses dedicated grounding instructions: suggestions need supported
+factual premises and appropriate uncertainty, but do not require evidence of
+operator approval unless approval is asserted. The general verification skill
+retains its own literal-claim contract.
+
+Inference calls share the brief's remaining time allowance; provider setup,
+retry pauses and cleanup can add wall time. This does not verify every written
+detail or guarantee editorial judgment. Adoption depends on actual native
+output and latency, not merely passing contract tests.
+
 ## Not built yet
 
 - **Codex and local models** as skill engines.
@@ -155,9 +200,10 @@ no user message sent: with safe mode the server list is empty; without it the
 Olympus server appears, moves from `pending` to `connected` within a few seconds,
 and no commands are loaded.
 
-No skill has completed a run against Claude Code. Still unproven: the session's
-init frame in tool mode, a full turn with tool calls, the windowed Windows release
-build serving tools over pipes (development builds have a console), and what a
-real brief costs against the Claude headless credit. Each fails closed: a run
-whose session does not match the expected shape stops before any answer is
-accepted.
+Native Windows development runs have exercised the tool handshake, source reads,
+structured answers and normal briefing delivery through Claude Code. See
+`NEXT-SESSION.md` for current acceptance evidence and remaining quality limits.
+The windowed Windows release build serving tools over pipes remains unproven
+(development builds have a console). Provider-reported usage is not proof of
+subscription billing. A run whose session does not match the expected shape
+stops before any answer is accepted.

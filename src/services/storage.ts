@@ -34,6 +34,7 @@ interface PersistedState {
 export interface LoadedSession {
   state: OlympusState;
   conversationId: string | null;
+  needsProjectsRoot?: boolean;
 }
 
 /**
@@ -59,7 +60,12 @@ export async function loadSession(): Promise<LoadedSession> {
     return { state: readLocalState(), conversationId: null };
   }
 
-  const persisted = await invoke<PersistedState>("load_persisted_state");
+  // Only retry the read. Importing browser data and starting a session can
+  // both write, so never wrap the whole bootstrap in a retry loop.
+  const persisted = await invoke<PersistedState>("load_persisted_state").catch(async () => {
+    await new Promise(resolve => window.setTimeout(resolve, 250));
+    return invoke<PersistedState>("load_persisted_state");
+  });
 
   if (isEmptyPersistedState(persisted) && hasLocalPayload()) {
     // A browser-era payload carries the seed fixtures merged in; they must not
@@ -69,7 +75,8 @@ export async function loadSession(): Promise<LoadedSession> {
   }
 
   clearLegacyState();
-  return { state: applyPersistedState(persisted), conversationId: persisted.conversationId };
+  return { state: applyPersistedState(persisted), conversationId: persisted.conversationId,
+    needsProjectsRoot: persisted.settings.projectsRootPath == null };
 }
 
 export async function loadState(): Promise<OlympusState> {
@@ -81,20 +88,22 @@ export async function loadState(): Promise<OlympusState> {
  * toggles. Conversation is deliberately excluded — it is appended at the point
  * a message is sent so history never gets rewritten on unrelated updates.
  */
-export async function persistPreferences(state: OlympusState): Promise<void> {
+export type Preferences = Pick<OlympusState, "settings" | "tools">;
+export async function persistPreferences(state: OlympusState, previous?: Preferences, seedRoot = false): Promise<void> {
   if (!isTauriRuntime()) {
     writeLocalState(state);
     return;
   }
 
   try {
-    await invoke("save_settings", {
-      settings: {
-        projectsRootPath: state.settings.projectsRootPath,
-        voicePreferences: JSON.stringify(normalizeVoicePreferences(state.settings))
-      }
-    });
-    await invoke("save_tool_states", {
+    const settings: Record<string,string> = {};
+    if (seedRoot || previous?.settings.projectsRootPath !== state.settings.projectsRootPath)
+      settings.projectsRootPath = state.settings.projectsRootPath;
+    const voice = JSON.stringify(normalizeVoicePreferences(state.settings));
+    if (!previous || voice !== JSON.stringify(normalizeVoicePreferences(previous.settings)))
+      settings.voicePreferences = voice;
+    if (Object.keys(settings).length) await invoke("save_settings", { settings });
+    if (state.tools !== previous?.tools) await invoke("save_tool_states", {
       states: state.tools.map((tool) => ({ toolId: tool.id, enabled: tool.enabled }))
     });
   } catch (error) {

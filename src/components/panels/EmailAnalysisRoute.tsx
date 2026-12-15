@@ -9,8 +9,8 @@ export function EmailAnalysisRoute({ onChange }: { onChange?: () => void }) {
   const [route, setRoute] = useState<string | null>(null), [error, setError] = useState("");
   useEffect(() => {
     if (!isTauriRuntime()) return;
-    void invoke<{ settings: Record<string, string> }>("load_persisted_state")
-      .then(({ settings }) => setRoute(settings[SETTING] ?? ""), () => setRoute(null));
+    void invoke<Record<string, string>>("load_engine_settings")
+      .then(settings => setRoute(settings[SETTING] ?? ""), () => setRoute(null));
   }, []);
   if (route === null) return null;
   async function save(provider: string) {

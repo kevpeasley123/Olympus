@@ -6,6 +6,10 @@ Approved architecture, implemented 2026-09-08. The Olympus identity, project tru
 
 The backend rejects paid API reasoning and realtime voice/transcription before credentials or transport. Configured API models are not spending approval. ElevenLabs retains its separate included-character/no-overage check. Subscription adapters require account-bound confirmation and runtime isolation checks; see `SUBSCRIPTION-CONVERSATION.md`.
 
+## Subscription conversation
+
+The chat model picker can request Sol 6.1 or Astra 6.3 on the Codex subscription. Older saved Codex choices without a model field preserve Sol. An unrecognized choice is not restored. The picker changes chat replies only. See [subscription conversation](SUBSCRIPTION-CONVERSATION.md) for model checks, account confirmation and fallback policy.
+
 ## Explicit task engines
 
 `commands/execution.rs` dispatches structured work to the selected `codex`,
@@ -14,6 +18,10 @@ switching providers. Subscription conversation selection is explicit and remembe
 each turn still rechecks eligibility, and paid API selection is never restored.
 Investigative brief settings persist independently: `briefing.provider.v1` chooses
 the engine; `briefing.workflow.v1` selects investigative, legacy or shadow behavior.
+The Olympians (`harness`) workflow uses Claude subscription tools and its separate
+`briefing.claude-model.v1` choice: Opus 5.5 by default or explicit Sonnet 5.5.
+Invalid choices are refused, and the actual model is recorded. This does not
+change chat's model, other skills, or the engine stored for other brief workflows.
 Email extraction uses the Preferences choice `email.analysis.provider.v1`
 (Claude subscription, Codex subscription or local model; since 0.82.0), and
 `OLYMPUS_EMAIL_ANALYSIS_PROVIDER` only until a choice is made. Local briefing can use
@@ -83,6 +91,11 @@ The Anthropic stream follows the same rules: its decoder buffers bytes, an `erro
 Neither adapter has a whole-request timeout. Each bounds the connection (15 s) and every silence between chunks (Responses 240 s for chat, 60 s for structured work; Anthropic 120 s), so a long, healthy stream is not cut off. Since 2026-10-07 the console turn as a whole has a four-minute limit and a Stop control (`send_assistant_message`, `cancel_assistant_message`); Stop drops the in-flight request, and provider work already accepted may still incur usage.
 
 ## Diagnostics and persistence
+
+The selector reads engine preferences separately from chat history. An
+unreadable API catalog clears the available routes and offers a retry. An
+in-flight selection that completes after a chat change cannot choose the
+paid route in the new chat. The user can select it there explicitly.
 
 SQLite `model_requests` stores prompt-free request records: requested/actual model, provider, capability/purpose, effort, timestamp, total and first-token latency, status, reported usage, error code, escalation reason and fallback source when reported. Unknown actual models are labelled requested/unconfirmed. Requests interrupted by application restart are marked accordingly.
 

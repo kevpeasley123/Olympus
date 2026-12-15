@@ -1,5 +1,77 @@
 # Conversations and memory
 
+## Command workspace
+
+Expanded Command opens in Conversation. Overview shows missions and their
+approval controls. A count on the Overview button signals pending reviews.
+Workspace keeps live work visible, shows recent saved chats and project
+shortcuts, and opens the last completed operation with its timeline on demand.
+The browser preview has no desktop conversation database and omits recent chats.
+The history control remains beside the conversation title.
+
+Unsent text and its project or thread reference move together. Switching
+between saved chats keeps drafts only in this window's memory. Nothing is
+saved to disk for an unsent draft. Leaving a temporary chat discards its
+draft. A deleted chat loses its draft. An unsent first message in a brand-new
+chat can be reopened under Chats → Resume unsent draft. That starts an empty
+regular chat with the unsent text and attachment restored. Closing the window
+discards these drafts. Search only queries saved conversations.
+
+Long chats initially render their most recent 40 messages. **Load earlier**
+adds 40 more while preserving the reader's position. The full saved history
+is still available for search and conversation logic. Chat switching uses the
+existing conversation index. The recent list counts messages per conversation
+without grouping the entire message archive on each visit.
+
+After a typed request in a saved chat reaches the provider, you can browse
+other chats and draft while Olympus works. Only one reply runs at a time.
+**Open reply** returns to its original conversation. The other conversation
+shows a status and a Stop control, without showing the first chat's words.
+The receiving chat cannot be deleted during delivery. An interrupted answer
+can leave marked partial text in that chat. A failed local append of a
+dispatched typed answer gets one retry with the original message ID. The
+model never repeats the question. If saving fails twice, the original chat
+can show a copy beside its user message until the window closes. It stays
+outside the stored transcript and subsequent model history. Deleting the
+chat drops the copy. An already committed answer takes precedence on reload.
+Temporary chats, voice, decisions and requests awaiting review retain their
+switching guard.
+
+Leaving the automatic Gmail wait skips the unstarted morning brief and
+lets the existing sync continue independently. A manual request can use
+the available mail. Once the brief writer has started, it can finish in
+the original saved chat. **Open brief** returns to it. A second request
+can join the first only for the same chat, engine and request text.
+
+At startup a failed local state read gets one automatic retry. If both
+attempts fail, **Retry loading** retries in place. Sending, preference
+updates and the session boundary wait for the saved state. A normal launch
+does not rewrite the loaded preferences. A missing projects root is initialized
+for native tools. Changes to voice settings leave tool toggles alone.
+
+The model picker beside the composer owns the conversation engine and model
+selection. The center scene reflects it and retains the active renderer.
+The independent brief model and usage controls are unchanged.
+
+## Conversation preparation
+
+The first run keeps the original memory defaults. Missing preference rows
+use those defaults. An unreadable or malformed saved permission disables
+the affected path. The three memory switches save together. A change to
+Use memory during preparation is checked again before building the final
+prompt. An inference that has already received its input cannot be recalled.
+
+Short saved chats keep a local working checkpoint. For subscription chat,
+a long literal message already present in the intact outgoing history can
+stay verbatim in that checkpoint without a second model call. The author,
+content and retained source must match. The serialized checkpoint still
+has a 16,000-byte budget. Duplicated literal turns are omitted from the
+extra evidence. Generated summaries keep their per-item limits. The legacy
+API can shorten the history again for its output allowance, so it does not
+use this shortcut. Oversize saved histories require a working checkpoint.
+When a real summary runs, Stop can interrupt subscription preparation.
+The original saved messages remain in the chat.
+
 Approved by Kevin on 2026-10-13: Olympus keeps every conversation and remembers
 automatically, the way ChatGPT and Claude do. You never approve a memory; you
 can read and edit everything Olympus remembers, in Obsidian, at any time. This
@@ -206,8 +278,8 @@ request per chat, started only from Preferences.
 Claude and Codex chat turns (`assistant.rs`, `subscription_context`) receive the
 same Olympus system prompt, vault memory, learned memory, earlier-chat recall,
 mail and project evidence as the API route, as labelled `<olympus_evidence>`
-beside the history. Repository inspection is left out, being a paid planning
-request. Temporary chats and "Use what Olympus remembers" behave as before.
+beside the history. Repository inspection has its own request and source
+restrictions. Temporary chats and "Use what Olympus remembers" behave as before.
 
 A live pass on copies of Kevin's database and project names (2026-10-20,
 `chat_memory::tests::live_memory_pass_on_copies`) produced dated Decisions and
@@ -244,3 +316,13 @@ the previous brief and leaves out anything he said is handled, for 30 days or
 until newer evidence reopens it. This does not wait for the learned-memory pass.
 Temporary chats are never read; turning off chat memory use turns it off.
 Details: BRIEFING-SYNTHESIS.md.
+## Navigation reliability
+
+Overlapping requests to open saved chats use a latest-selection guard. A slow
+earlier result or error cannot replace the newer selection or close the chat
+history. Starting a new or temporary chat, or reselecting the current chat,
+invalidates pending reads. Existing in-flight reply/brief guards
+remain. This prevents selection races; it does not establish measured native
+startup or provider latency.
+Preference persistence runs when settings or tool toggles change after hydration,
+not when chat messages, chat selection or project observations change.

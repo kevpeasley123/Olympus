@@ -5,6 +5,7 @@ import type { Mission } from "./capabilities";
 
 /** One step of real agent work, as normalized by `commands/agent_events.rs`. */
 export type AgentEventKind =
+  | "source_read" | "source_edited" | "source_unknown"
   | "run_started" | "thinking" | "message" | "file_read" | "file_edit" | "search"
   | "command" | "subagent_started" | "tool_call" | "tool_failed" | "result" | "error" | "plan";
 
@@ -78,6 +79,14 @@ export function activityMissions(events: readonly AgentEvent[]): Mission[] {
 export const engineLabel = (engine: string) => engine === "claude-code" ? "Claude Code" : engine === "codex" ? "Codex" : engine === "ollama" ? "Local model" : engine;
 
 let snapshot: AgentEvent[] = [];
+const liveIds = new Set<number>();
+export const liveAgentEvents = ():ReadonlySet<number> => liveIds;
+function receive(event:AgentEvent) {
+  if (liveIds.has(event.id)) return;
+  liveIds.add(event.id);
+  while(liveIds.size>FEED_LIMIT)liveIds.delete(liveIds.values().next().value!);
+  publish([event]);
+}
 const listeners = new Set<() => void>();
 let started = false;
 
@@ -92,7 +101,7 @@ function start() {
   if (started || !isTauriRuntime()) return;
   started = true;
   // Listen before loading, so an event that arrives during the load is not lost; ids make the overlap harmless.
-  void listen<AgentEvent>("agent-event", event => publish([event.payload])).catch(() => undefined);
+  void listen<AgentEvent>("agent-event", event => receive(event.payload)).catch(() => undefined);
   void invoke<AgentEvent[]>("agent_events", { limit: FEED_LIMIT }).then(publish).catch(() => { started = false; });
 }
 
@@ -104,3 +113,4 @@ export function subscribeAgentEvents(listener: () => void) {
 export const agentEventsSnapshot = () => snapshot;
 /** Browser fixtures only: the desktop app's events come from the backend. */
 export function seedAgentEvents(events: readonly AgentEvent[]) { publish(events); }
+export function seedLiveAgentEvent(event:AgentEvent) { receive(event); }

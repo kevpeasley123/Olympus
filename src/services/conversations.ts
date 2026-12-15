@@ -44,9 +44,9 @@ export function newChatSession(temporary = false): ChatSession {
   return { id: crypto.randomUUID(), title: "", temporary };
 }
 
-export async function listConversations(): Promise<ConversationSummary[]> {
+export async function listConversations(limit = 200): Promise<ConversationSummary[]> {
   if (!chatsAvailable()) return [];
-  return invoke<ConversationSummary[]>("list_conversations", { limit: 200 });
+  return invoke<ConversationSummary[]>("list_conversations", { limit });
 }
 
 export async function loadConversation(id: string): Promise<ConversationMessage[]> {
@@ -61,10 +61,12 @@ export async function searchConversations(query: string): Promise<ConversationSe
 
 export async function renameConversation(id: string, title: string): Promise<void> {
   await invoke("rename_conversation", { id, title });
+  window.dispatchEvent(new Event("olympus:chats-changed"));
 }
 
 export async function deleteConversation(id: string): Promise<void> {
   await invoke("delete_conversation", { id });
+  window.dispatchEvent(new CustomEvent("olympus:chats-changed", { detail: { deleted: id } }));
 }
 
 const TITLE_CHARS = 60;

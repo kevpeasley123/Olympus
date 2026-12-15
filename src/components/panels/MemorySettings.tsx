@@ -43,7 +43,9 @@ export function MemorySettings() {
     setBusy(true);
     try {
       const { saveChats, learn, useMemory } = { ...status, ...patch };
-      setStatus(await invoke<ChatMemoryStatus>("set_chat_memory", { settings: { saveChats, learn, useMemory } }));
+      const next = await invoke<ChatMemoryStatus>("set_chat_memory", { settings: { saveChats, learn, useMemory } });
+      setStatus(next);
+      if (!next.useMemory) window.dispatchEvent(new Event("olympus:memory-use-disabled"));
       setError(null);
     } catch (reason) { setError(String(reason)); }
     finally { setBusy(false); }

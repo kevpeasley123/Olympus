@@ -1,0 +1,90 @@
+[
+  {
+    "id": "consent",
+    "planning": "For the oral history project I want relatives to hear the recordings in the speakers' own voices. I'd use written transcripts only if the audio couldn't be shared.",
+    "earlierBrief": "The archive already has the first three interviews. Consent was outstanding on the fourth.",
+    "sources": [
+      {
+        "tool": "read_vault_note",
+        "reference": "Archive/Interviews.md",
+        "text": "Only the fourth interview, with Ellis, remains unpublished. All four transcripts have been proofread. The first three recordings are already available to the family."
+      },
+      {
+        "tool": "read_mail_thread",
+        "reference": "thread-consent",
+        "text": "Tuesday at 7:10 AM. Ellis here. You can now share my transcript with the family, but please keep my recording private."
+      },
+      {
+        "tool": "read_mail_thread",
+        "reference": "thread-bill",
+        "text": "Your monthly storage payment of $12 was received. No action required."
+      }
+    ]
+  },
+  {
+    "id": "permission",
+    "planning": "For the oral history project I want relatives to hear the recordings in the speakers' own voices. I'd use written transcripts only if the audio couldn't be shared.",
+    "earlierBrief": "The archive already has the first three interviews. Consent was outstanding on the fourth.",
+    "sources": [
+      {
+        "tool": "read_vault_note",
+        "reference": "Archive/Interviews.md",
+        "text": "Only the fourth interview, with Ellis, remains unpublished. All four transcripts have been proofread. The first three recordings are already available to the family."
+      },
+      {
+        "tool": "read_mail_thread",
+        "reference": "thread-consent",
+        "text": "Tuesday at 7:10 AM. Ellis here. You can now share my recording with the family, but please keep my transcript private."
+      },
+      {
+        "tool": "read_mail_thread",
+        "reference": "thread-bill",
+        "text": "Your monthly storage payment of $12 was received. No action required."
+      }
+    ]
+  },
+  {
+    "id": "reconnect",
+    "planning": "I want to let volunteers enter attendance from the field in our trail survey app, especially when their phones have no signal. I'm trying to decide whether it's ready to use at this weekend's count.",
+    "earlierBrief": "Last week we found the app would lose entries on reconnect. The developer offered a fix.",
+    "sources": [
+      {
+        "tool": "read_vault_note",
+        "reference": "Field test.md",
+        "text": "We have paper tally sheets ready. We're testing two phones before relying on the app for the count. The hard part is making sure entries survive when service returns."
+      },
+      {
+        "tool": "read_mail_thread",
+        "reference": "thread-test",
+        "text": "Monday evening. With the patch, each of our two test phones showed twenty entries in airplane mode. We stopped before reconnecting either phone. No server count yet."
+      },
+      {
+        "tool": "read_mail_thread",
+        "reference": "thread-sponsor",
+        "text": "Tuesday morning. A sponsor offers to supply battery packs for the count if we send a logo by noon."
+      }
+    ]
+  },
+  {
+    "id": "reconciled",
+    "planning": "I want to let volunteers enter attendance from the field in our trail survey app, especially when their phones have no signal. I'm trying to decide whether it's ready to use at this weekend's count.",
+    "earlierBrief": "Last week we found the app would lose entries on reconnect. The developer offered a fix.",
+    "sources": [
+      {
+        "tool": "read_vault_note",
+        "reference": "Field test.md",
+        "text": "We have paper tally sheets ready. We're testing two phones before relying on the app for the count. The hard part is making sure entries survive when service returns."
+      },
+      {
+        "tool": "read_mail_thread",
+        "reference": "thread-test",
+        "text": "Monday evening. With the patch, each of our two test phones showed twenty entries in airplane mode. We reconnected both phones. All forty entries appeared exactly once on the server."
+      },
+      {
+        "tool": "read_mail_thread",
+        "reference": "thread-sponsor",
+        "text": "Tuesday morning. A sponsor offers to supply battery packs for the count if we send a logo by noon."
+      }
+    ]
+  }
+]

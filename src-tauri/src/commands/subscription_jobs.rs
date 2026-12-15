@@ -120,6 +120,9 @@ pub async fn run_on(provider: &str, tier: Tier, instructions: &str, input: Value
     let cancel = Arc::new(AtomicBool::new(false));
     let _cancel_guard = CancelJob(cancel.clone());
     let outcome = tauri::async_runtime::spawn_blocking(move || {
+        if cancel.load(Ordering::Acquire) {
+            return Err("Subscription job stopped before launch.".into());
+        }
         let (text, model) = engine.run(tier, &system, attempt, cancel)?;
         Ok::<_, String>((extract_object(&text, &checked)?, model))
     })

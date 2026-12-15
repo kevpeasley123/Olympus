@@ -745,8 +745,9 @@ fn spawn_claude(app: AppHandle, run: DelegationRun, stage: Stage) -> Result<(), 
     let stdout_id = run.id.clone();
     let stdout_result = result.clone();
     let stdout_thread = thread::spawn(move || {
+        let mut observer = super::agent_events::ToolActivity::default();
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-            super::agent_events::record_claude_line(&stdout_app, &stdout_id, ACTIVITY_AGENT, &line);
+            super::agent_events::record_claude_line(&stdout_app, &stdout_id, ACTIVITY_AGENT, &line, &mut observer);
             inspect_stream_line(&stdout_app, &stdout_id, stage, &line, &stdout_result);
         }
     });

@@ -1,4 +1,4 @@
-import { reusableBrief, staleBrief, describeHandoff, describeRun, describeSource, matchChatHandoff, matchOperationRequest, operationReply, requestHeadline, describeUsage, isBrief, latestRun, mergeSkillRuns, type SkillRun } from "./skillRuns";
+import { boundBriefDetails, recentPreview, staleBrief, describeHandoff, describeRun, describeSource, matchChatHandoff, matchOperationRequest, operationReply, requestHeadline, describeUsage, isBrief, latestRun, mergeSkillRuns, type SkillRun } from "./skillRuns";
 
 export function runSkillRunsHarness() {
   let passed = 0;
@@ -10,11 +10,25 @@ export function runSkillRunsHarness() {
   // A reopen within twenty minutes shows the same brief; an older, failed or running one does not count.
   const spoken = { brief: "Quiet one.", items: [], coverage: "c", settled: [] } as unknown as SkillRun["output"];
   const done = run("d", "2026-11-11T10:00:00Z", { status: "completed", finishedAt: "2026-11-11T10:01:00Z", output: spoken });
+  const bound = {...done,id:"skill-bound"};
+  check(mergeSkillRuns([done],[{...done,status:"running"}])[0].status === "completed","A late start acknowledgement cannot reopen a finished run");
+  check(boundBriefDetails("conversation-briefing-skill-bound","Quiet one.",bound)===spoken,"Written details bind the exact completed native brief");
+  check(!boundBriefDetails("conversation-briefing-skill-other","Quiet one.",bound),"Another run cannot supply details");
+  check(!boundBriefDetails("conversation-briefing-skill-bound","Different words",bound),"Changed prose cannot inherit old support");
+  check(!boundBriefDetails("conversation-briefing-legacy","Quiet one.",bound),"Legacy unbound bubbles do not guess a match");
+  check(!boundBriefDetails("conversation-briefing-skill-bound","Quiet one.",{...bound,status:"failed"}),"Failed attempts do not supply a completed explanation");
+  check(!boundBriefDetails("conversation-briefing-skill-bound","Quiet one.",{...bound,skillId:"work-request"}),"Another skill cannot supply briefing evidence");
   const at = (clock: string) => Date.parse(`2026-11-11T${clock}Z`);
-  check(reusableBrief([first, done], at("10:15:00"))?.id === "d", "A brief finished minutes ago is shown again");
+  const startup = {workflow:"harness" as const, saved:{id:done.id,finishedAt:done.finishedAt!,brief:"Quiet one."},attempt:null,lastCompletedAt:done.finishedAt};
+  check(recentPreview(startup, at("10:00:00")) === null, "A future date is not a recent brief");
+  check(recentPreview({...startup,workflow:"legacy"}, at("10:10:00")) === null, "Different workflows cannot publish this preview");
+  check(recentPreview(startup, at("10:15:00"))?.id === "d", "A brief finished minutes ago is shown again");
   check(!staleBrief([done], at("17:59:00")) && staleBrief([done], at("18:01:00")) && !staleBrief([], at("18:01:00")), "Eight hours without a brief earns one on return; a failed attempt counts as an attempt");
-  check(reusableBrief([first, done], at("10:25:00")) === null, "A brief older than twenty minutes is prepared again");
-  check(reusableBrief([done, run("e", "2026-11-11T10:05:00Z", { status: "failed", finishedAt: "2026-11-11T10:06:00Z" })], at("10:10:00")) === null, "A failed brief after it means try again");
+  check(recentPreview(startup, at("10:25:00")) === null, "A brief older than twenty minutes is prepared again");
+  const failed = run("e", "2026-11-11T10:05:00Z", { status: "failed", finishedAt: "2026-11-11T10:06:00Z" });
+  check(recentPreview({...startup,attempt:failed}, at("10:10:00"))?.id === "d", "A failed refresh preserves a recent completed brief on reopen");
+  check(recentPreview({...startup,attempt:failed}, at("10:25:00")) === null, "A failed refresh never extends the completed brief's reuse window");
+  check(recentPreview({...startup,attempt:failed,saved:null}, at("10:10:00")) === null, "A failure alone is never reusable content");
   check(merged.map(r => r.id).join() === "b,a", "Runs are listed newest first");
   const updated = mergeSkillRuns(merged, [run("b", "2026-11-11T09:00:00Z", { status: "completed", toolCalls: 3, model: "claude-test" })]);
   check(updated.length === 2 && updated[0].status === "completed", "An update replaces its own row");

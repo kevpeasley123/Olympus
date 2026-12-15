@@ -5,6 +5,21 @@
 .conversation-view-switch button:focus-visible{outline:2px solid #e8c377;outline-offset:-3px}
 .command-console[data-conversation-panel] .console-workspace-header{order:0;flex-shrink:0}
 .command-console[data-conversation-panel] .console-inspection-status{order:3;flex-shrink:0}
+.console-reply-notice{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.console-reply-notice>p[role=status]{margin:0;flex:1 1 175px}
+.console-reply-notice .ghost-action{font-size:12px;min-height:32px}
+.command-console .console-stop-reply,.console-copy-reply button.console-briefing-action{
+  min-height:30px;min-width:78px;justify-content:center;gap:6px;
+}
+.console-copy-reply{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.console-copy-reply p{margin:0;color:#e6c27a;font-size:13px;line-height:1.45}
+.console-copy-reply button span{display:grid}
+.console-copy-reply button svg{grid-area:1/1}
+.console-copy-reply button svg:last-child,.console-copy-reply [data-copy=copied] svg:first-child{opacity:0}
+.console-copy-reply [data-copy=copied] svg:last-child{opacity:1;color:#88dcb6}
+@media (prefers-reduced-motion:no-preference){
+  .console-copy-reply button svg{transition:opacity .16s ease}
+}
 html .app-shell .command-console[data-conversation-panel] .console-idle{order:3}
 html .app-shell .command-console[data-conversation-panel]>.active-mission-list{order:4;flex:1 1 0;min-height:0}
 html .app-shell .command-console[data-conversation-panel] .console-aperture{order:4;flex:1 1 0;height:0;min-height:0;max-height:none;margin:0;border:0;background:transparent;box-shadow:none;animation:none}
@@ -61,3 +76,58 @@ html .app-shell .command-console[data-conversation-panel] .conversation-bubble .
 html .app-shell .command-console[data-conversation-panel] .console-day-separator{font-size:9.5px;color:#a9b9c7}
 html .app-shell .command-console[data-conversation-panel] .console-playback,html .app-shell .command-console[data-conversation-panel] .model-attribution{color:#a3b5c3}
 html .app-shell .command-console[data-conversation-panel] .conversation-bubble.assistant{padding:8px 8px}
+.console-briefing-details { overflow-wrap:anywhere; margin-top:.75rem; }
+.console-briefing-details ul { list-style:none; margin:.6rem 0; padding:0; }
+.console-briefing-details li + li { margin-top:.9rem; padding-top:.75rem; border-top:1px solid rgba(190,164,110,.18); }
+.console-briefing-details p { margin:.4rem 0; }
+.console-briefing-suggestion { color:var(--text-secondary, #c9bfa9); }
+.briefing-reference {
+  max-height:36%; min-height:0; display:flex; flex-direction:column; overflow-wrap:anywhere;
+  padding:0 14px 10px; font-size:12px; line-height:1.45;
+  background:#101d27; border-bottom:1px solid #425563;
+}
+.briefing-reference header { display:flex; align-items:center; justify-content:space-between; padding:6px 0; color:#d7b77f; }
+.briefing-reference-body { overflow:auto; scrollbar-width:thin; }
+.briefing-reference p { margin:5px 0; }
+.briefing-reference summary { cursor:pointer; color:#b4c9dd; }
+.brief-source-row { padding:4px 0; font-size:12px; }
+.brief-source-row summary { color:#b4c9dd; cursor:pointer; }
+.brief-source-row p { user-select:text; overflow-wrap:anywhere; }
+.brief-source-warning { color:#e9bb71; }
+.conversation-view-switch .approval-count { color:#efc786; }
+
+.chat-session-actions button.chat-wide-toggle { display:none; }
+@media (min-width:1201px) {
+  .mode-command:has(.olympus-armory) .chat-session-actions button.chat-wide-toggle { display:inline-flex; align-items:center; justify-content:center; }
+  /* Keep the scene mounted. Its resize observer sleeps at zero width
+     and restores the existing canvas when the dashboard is visible. */
+  html .mode-command:has(.olympus-armory) .main-grid:has(.command-console[data-wide-chat]) > .center-stack {
+    display:none;
+  }
+  html .mode-command:has(.olympus-armory) .main-grid:has(.command-console[data-wide-chat]) > .right-stack {
+    grid-column:2 / -1; grid-row:1; width:100%; max-width:none; min-width:0;
+  }
+  html .app-shell.mode-command .command-console[data-conversation-panel][data-wide-chat] .console-messages,
+  html .app-shell.mode-command .command-console[data-conversation-panel][data-wide-chat] .console-command-bar {
+    width:min(760px,calc(100% - 48px)); margin-inline:auto; box-sizing:border-box;
+  }
+  html .app-shell.mode-command .command-console[data-conversation-panel][data-wide-chat] .conversation-bubble :is(.console-markdown,.console-markdown p,.console-markdown li,.console-command-text) {
+    font-size:15px; line-height:1.62;
+  }
+  html .app-shell.mode-command .command-console[data-wide-chat]:has(.briefing-reference) {
+    --reading-side:clamp(290px,24vw,378px);
+  }
+  html .app-shell.mode-command .command-console[data-wide-chat] .console-aperture:has(.briefing-reference) {
+    position:relative; padding-inline-end:var(--reading-side);
+  }
+  html .app-shell.mode-command .command-console[data-wide-chat] .briefing-reference {
+    position:absolute; right:0; top:0; bottom:0; max-height:none; width:var(--reading-side);
+    border-left:1px solid #425563; box-sizing:border-box; padding:8px 18px 16px; font-size:14px;
+  }
+  html .app-shell.mode-command .command-console[data-wide-chat] .briefing-reference header { margin-bottom:10px; }
+  html .app-shell.mode-command .command-console[data-wide-chat] .briefing-reference summary { padding-block:6px; }
+  html .app-shell.mode-command .command-console[data-wide-chat]:has(.briefing-reference) .console-command-bar {
+    width:min(760px,calc(100% - var(--reading-side) - 48px));
+    margin-left:max(24px,calc((100% - var(--reading-side) - 760px)/2));
+  }
+}

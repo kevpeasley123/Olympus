@@ -30,38 +30,80 @@ export function useCommandArmory(active: boolean, client: CapabilityClient | nul
   const [missions, setMissions] = useState<MissionSnapshot | null>(preview ? fixture.missions.none as MissionSnapshot : null);
 
   useEffect(() => {
-    if (!client) {
-      let live=true;
-      const refresh=()=>{void resourceSkills().then(skills=>{if(live)setCapabilities({...fixture.capabilities as CapabilitySnapshot,skills:[...fixture.capabilities.skills as CapabilitySnapshot["skills"],...skills.map(skillDescriptor)]})})};
-      refresh();window.addEventListener(INTAKE_CHANGED,refresh);return()=>{live=false;window.removeEventListener(INTAKE_CHANGED,refresh)};
-    }
-    let live = true;
-    const read = () => client.capabilities().then(value => { if (live) { setCapabilities(value); setError(null); } })
-      .catch(error => { if (live) setError(String(error)); });
+    let live=true, loading=false, edited=false;
+    let freshAt=-Infinity;
+    const load=async():Promise<CapabilitySnapshot>=>{
+      if(client)return client.capabilities();
+      const skills=await resourceSkills();
+      const base=fixture.capabilities as CapabilitySnapshot;
+      return {...base,skills:[...base.skills,...skills.map(skillDescriptor)]};
+    };
+    // A focus burst can share a pending snapshot. An edit must get a fresh
+    // snapshot after the edit, even if the older read finishes successfully.
+    const read=async()=>{
+      if(!live||loading)return;
+      loading=true;
+      do {
+        edited=false;
+        try{
+          const value=await load();
+          if(live&&!edited){
+            freshAt=performance.now();
+            setCapabilities(value);setError(null);
+          }
+        }catch(error){
+          if(live&&!edited){freshAt=-Infinity;setError(String(error))}
+        }
+      }while(live&&edited);
+      loading=false;
+    };
+    const invalidate=()=>{edited=true;void read()};
+    const focus=()=>{if(performance.now()-freshAt>=2000)void read()};
     void read();
-    const timer = window.setInterval(read, ARMORY_POLL.capabilitiesMs);
-    window.addEventListener("focus", read);
-    window.addEventListener(INTAKE_CHANGED,read);
-    return () => { live = false; window.clearInterval(timer); window.removeEventListener("focus", read);window.removeEventListener(INTAKE_CHANGED,read); };
+    window.addEventListener(INTAKE_CHANGED,invalidate);
+    const timer=client?window.setInterval(read,ARMORY_POLL.capabilitiesMs):undefined;
+    if(client)window.addEventListener("focus",focus);
+    return ()=>{
+      live=false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus",focus);
+      window.removeEventListener(INTAKE_CHANGED,invalidate);
+    };
   }, [client]);
 
   useEffect(() => {
     if (!client) return;
-    let live = true, timer: number | undefined;
+    let live=true, loading=false, timer:number|undefined;
     const observe=missionCitationObserver();
-    const read = async () => {
-      let delay: number = ARMORY_POLL.idleMissionMs;
-      try {
-        const value = await client.missions();
-        if (!live) return;
-        observe(value.missions);setMissions(value); setMissionsError(null);
-        if (value.missions.some(mission => mission.status === "running")) delay = ARMORY_POLL.liveMissionMs;
-      } catch(error) { if(live)setMissionsError(String(error)); }
-      // Hidden Command slows to the idle cadence: nobody is watching the theater.
-      if (live) timer = window.setTimeout(read, active ? delay : ARMORY_POLL.idleMissionMs);
+    const read=async()=>{
+      if(!live||loading)return;
+      loading=true;
+      let running=false;
+      try{
+        const value=await client.missions();
+        if(!live)return;
+        observe(value.missions);
+        setMissions(value);
+        setMissionsError(null);
+        running=value.missions.some(mission=>mission.status==="running");
+      }catch(error){if(live)setMissionsError(String(error))}
+      finally{loading=false}
+      const foreground=active&&!document.hidden;
+      if(live)timer=window.setTimeout(read,foreground&&running?ARMORY_POLL.liveMissionMs:ARMORY_POLL.idleMissionMs);
     };
+    const visibility=()=>{
+      if(loading)return;
+      window.clearTimeout(timer);
+      if(document.hidden)timer=window.setTimeout(read,ARMORY_POLL.idleMissionMs);
+      else void read();
+    };
+    document.addEventListener("visibilitychange",visibility);
     void read();
-    return () => { live = false; window.clearTimeout(timer); };
+    return ()=>{
+      live=false;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange",visibility);
+    };
   }, [client, active]);
 
   return { capabilities, capabilitiesError, missions, preview, missionsError };

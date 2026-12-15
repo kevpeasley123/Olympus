@@ -66,9 +66,11 @@ failed; three or more runs failed in a day; a brief rule broken twice or more
 in a day; Gmail needs reconnecting; email analysis failed three times running;
 review proposals a day old with no decision; no expectation approved; coding
 work a day old awaiting review. Findings marked `needsKevin` are ones only he
-can clear. The next brief receives them as `thisOlympus.selfCheck` in
-`recent_activity` and says one that needs him in a sentence, with the words
-that settle it. This is the "constantly" half of evaluating against the
+can clear. An explicit operational investigation can retrieve them as
+`thisOlympus.selfCheck` using `recent_activity(includeDiagnostics: true)`.
+The everyday briefing view omits them so internal scoring and approval queues
+do not become personal priorities. Connection failures remain visible through
+the separate Gmail status fields. This is the "constantly" half of evaluating against the
 vision; the weekly review is the "periodically" half.
 
 **Weekly review.** The ticker now starts it when due, so an Olympus left open

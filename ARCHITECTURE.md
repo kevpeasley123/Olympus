@@ -20,6 +20,34 @@ the production subscription adapters use provider-owned CLI sign-in instead.
 
 ## Executable skills and source activity
 
+The [agent event stream](docs/AGENT-EVENTS.md) records selected tool outcomes
+without result bodies. The [Command map](docs/COMMAND-MISSION-PANTHEON.md#explore-stars)
+joins recent activity to indexed notes and tracked project roots in memory.
+The [connected orbit](docs/COMMAND-MISSION-PANTHEON.md#orbit) uses the same
+artifact identities and capability snapshot. The existing `fetch_vault_graph`
+scan includes a bounded `orbit` supplement for declared project membership,
+record dates, revision relationships and restored wiki links. The hop graph
+retains its own cap. The optional `memory_orbit_excerpt` action accepts only
+a revision. A local read requires a unique valid indexed identity and a
+matching contained source on disk. It returns one bounded plain-text quote
+with its line number. No model call, receipt, write or grant is involved.
+
+[Saved Armory entries](docs/RESOURCE-INTAKE.md) have a separate, instruction-only
+path. Dashboard snapshots contain descriptors. The document is loaded on
+inspection. Explicit example profiles and pinned guides can nominate guidance in
+saved chat. The native approval subject binds task, request, profile, text revision, body and
+resolved destination. A text edit verifies the expected document, profile and
+revision in a single transaction, retains one previous text and pauses suggestions.
+Restoring text increments the same counter. Only untouched originals without
+a profile qualify for pinned discovery. Consumption precedes provider dispatch.
+The quoted document
+and optional output contract stay outside untrusted evidence and the stable
+prompt. Only the turn builder can append approved guidance. A bounded scene
+or table in a reply can be previewed locally on request. The renderer consumes
+data only. Desktop export validates the payload and uses a native save dialog
+with create-new semantics outside the vault. Temporary chat is
+excluded. No imported material grants tool access or package installation.
+
 The executable skill registry supplies the same Project Change Review operation to the Armory, chat and an opt-in daily runner. Native execution resolves a configured project, reads its Git HEAD, and records an attributed observation transactionally in SQLite. Completed observations drive both visible history and transient source pulses. Registered project IDs constrain the read-only Git query used by the brief. The engine switch uses the conversation provider store and captures its selection per turn. Local Whisper and Kokoro workers exchange audio or text over private process pipes with timeout and cancellation. See [Skill backbone](docs/SKILL-BACKBONE.md) for operation and verification.
 
 ## Knowledge workflows
@@ -75,11 +103,11 @@ Tauri commands exposed by the desktop shell — every entry in the `generate_han
 | Area | Commands |
 | --- | --- |
 | Assistant and models | `send_assistant_message`, `cancel_assistant_message`, `model_routes`, `save_model_selection`, `model_diagnostics` |
-| Voice | `local_speech`, `cancel_local_speech`, `create_voice_session`, `record_voice_request`, `voice_usage`, `elevenlabs_status`, `elevenlabs_connect`, `elevenlabs_disconnect`, `elevenlabs_check`, `elevenlabs_synthesize`, `elevenlabs_cancel` |
-| Persistence | `load_persisted_state`, `begin_operator_session`, `save_settings`, `save_tool_states`, `append_conversation_messages` |
+| Voice | `local_speech`, `prepare_local_brief_voice`, `stream_local_brief`, `cancel_local_speech`, `create_voice_session`, `record_voice_request`, `voice_usage`, `elevenlabs_status`, `elevenlabs_connect`, `elevenlabs_disconnect`, `elevenlabs_check`, `elevenlabs_synthesize`, `elevenlabs_cancel` |
+| Persistence | `load_persisted_state`, `load_engine_settings` (five provider preferences only), `begin_operator_session`, `save_settings`, `save_tool_states`, `append_conversation_messages` |
 | Conversations | `list_conversations`, `load_conversation`, `search_conversations`, `rename_conversation`, `delete_conversation` (see `docs/CONVERSATIONS-AND-MEMORY.md`) |
 | Chat memory | `chat_memory_status`, `set_chat_memory`, `learn_from_earlier_chats` (Preferences > Memory) |
-| Memory index | `memory_status`, `memory_preview`, `memory_rebuild`, `memory_request_evidence` |
+| Memory index | `memory_status`, `memory_preview`, `memory_orbit_excerpt`, `memory_rebuild`, `memory_request_evidence` |
 | Vault | `fetch_pantheon_entries`, `write_pantheon_entry`, `migrate_pantheon_schema`, `save_attachment_to_vault`, `fetch_operator_profile`, `fetch_recent_vault_writes`, `fetch_vault_graph`, `open_vault_note` |
 | Write gate | `resolve_vault_write` |
 | Projects | `brief_project_changes`, `project_review_findings`, `run_project_review`, `project_review_history`, `scan_tracked_projects`, `fetch_action_queue`, `project_members`, `link_project`, `set_project_visibility`, `save_project_intake`, `pick_project_folder`, `inspect_project`, `confirm_project_brief` |
@@ -90,14 +118,14 @@ Tauri commands exposed by the desktop shell — every entry in the `generate_han
 | Knowledge audit | `start_knowledge_audit`, `list_knowledge_audits`, `inspect_knowledge_audit` (no UI entry point; the view is rendered only by its harness) |
 | Loops | `loop_scorecard` (contracts and last-week scores; reads only) |
 | Scheduled loops | `schedule_status` (each schedule, when it last ran, what the self-check found; reads only), `run_self_check_now` (runs the rule-based self-check and records it; no engine) |
-| Vision review | `vision_report` (expectations, checks, score; seeds proposals), `set_expectation_status` (Kevin approves, retires or restores one), `start_due_vision_review` (starts the weekly review only when due and allowed), `vision_proposals`, `decide_proposal` (Kevin accepts, dismisses or marks done; an accepted instruction takes effect in its skill) |
+| Vision review | `vision_report` (expectations, checks, score; seeds proposals), `set_expectation_status` (Kevin approves, retires or restores one), `start_due_vision_review` (starts the weekly review only when due and allowed), `vision_proposals`, `decide_pending_review` (atomic chat decision on exact pending sets), `decide_proposal` (Kevin accepts, dismisses or marks done; an accepted instruction takes effect in its skill) |
 | Import from X | `x_import_preview` (reads api.fxtwitter.com and pbs.twimg.com, Claude classifies; writes nothing), `x_import_save` (images to `02 - Research/_attachments`, then the entry) |
 | Research / Verification agents | `research_agent_catalog`, `start_research_verification`, `inspect_research_verification`, `list_research_verifications`, `cancel_research_verification` |
 | Command Armory | `command_agent_catalog`, `command_capabilities`, `command_missions` (read-only projections; see `docs/COMMAND-FLAGSHIP.md`) |
 | Agent events | `agent_events`, `agent_usage` (read-only; the normalized activity stream, see `docs/AGENT-EVENTS.md`) |
-| Skill runner | `skill_catalog`, `list_skill_runs`, `start_skill_run`, `agent_profiles` (see `docs/SKILL-RUNNER.md` and `docs/OLYMPIANS.md`; tools in `docs/OLYMPUS-TOOLS.md`) |
-| Resources and skills | `resource_skills`, `add_resource_skill`, `extract_resource_text`, `recommend_resource_skills` |
-| Gmail | `gmail_status`, `gmail_connect`, `gmail_cancel`, `gmail_disconnect`, `gmail_sync`, `gmail_set_horizon`, `gmail_search`, `gmail_thread`, `gmail_workspace`, `gmail_remove_cache`, `gmail_cache_counts` |
+| Skill runner | `skill_catalog`, `list_skill_runs`, `start_skill_run`, `brief_startup_state`, `active_chat_brief`, `cancel_opening_brief`, `agent_profiles` (see `docs/SKILL-RUNNER.md` and `docs/OLYMPIANS.md`, tools in `docs/OLYMPUS-TOOLS.md`) |
+| Resources and skills | `resource_skills`, `resource_skill`, `resource_skill_index`, `add_resource_skill`, `set_resource_skill_profile`, `revise_resource_skill`, `previous_resource_skill_text`, `extract_resource_text`, `recommend_resource_skills`, `preview_resource_skill_matches`, `save_armory_export` |
+| Gmail | `gmail_status`, `gmail_brief_status`, `gmail_connect`, `gmail_cancel`, `gmail_disconnect`, `gmail_sync`, `gmail_set_horizon`, `gmail_search`, `gmail_thread`, `gmail_workspace`, `gmail_remove_cache`, `gmail_cache_counts` |
 | Briefing evidence and display history | `briefing_conversation_context`, `briefing_receipts`, `briefing_record_delivery`, `briefing_confirm_display` (bounded learned-chat projection and display-item digests; no model or mailbox operation) |
 | Guarded briefing synthesis | `briefing_revoke_scope` (revocation), `briefing_local_prepare` / `briefing_local` (native ticket, explicit local/subscription investigation and exact persisted result), `briefing_previous` (dated eligible preview without acknowledgment or speech), `briefing_synthesize` (legacy bounded caller evidence, structured output and explicit inference provenance; no mailbox mutation) |
 | Communication Intelligence | `analyze_communications`, `communication_runs`, `communication_run_events`, `communication_feedback`, `communication_skills`, `communication_workflow`, `inspect_communication_run` |

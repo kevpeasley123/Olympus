@@ -2,6 +2,11 @@
 
 ## Operator workflow
 
+The model picker beside the composer controls the conversation engine.
+The scene reflects that selection. Skill execution retains its own engine
+and spending checks. The Workspace Home tab links directly to recent chats,
+projects and completed work. Armory contains the full roster and skill catalog.
+
 Open **Armory → Skills → Project Change Review**, choose a visible registered Git project or a project under the configured root and run it. Chat accepts `/project-review <folder>` and `Project Change Review for <folder>`. The retained observation distinguishes baseline, changed, unchanged and unavailable, includes the full revision and the commit subject, and leaves the last successful revision intact after a failed read. Temporary chats do not create review history. Daily review is disabled until the operator selects a project for it. Olympus checks the schedule on startup and once a minute while open, with at most one scheduled observation per project and local calendar day. Manual reviews remain available independently.
 
 The native skill reads committed HEAD. It cannot infer release, deployment or task completion from a commit subject. The ordinary portfolio scan retains its own working-tree and session information. For factual briefs, a separate read-only query accepts visible registered project IDs and reads Git activity since the project progress last displayed. The first observation window starts seven days before initial use. Unread or lower-priority findings remain eligible. Each displayed progress item advances only that project's cursor. The pending receipt is saved with its briefing message and consumed transactionally on display, including when an unread message is reopened after restarting Olympus. Timestamp ties use Git object IDs. A failed repository read contributes a coverage item without suppressing healthy repositories. Personal details and private conversations are outside the skill's inputs.

@@ -1,5 +1,5 @@
 //! Read-only conversation evidence for briefs. No model, vault or mailbox writes.
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -39,9 +39,7 @@ pub(crate) fn snapshot(c: &Connection, scope: &Scope, now: i64) -> Result<Snapsh
 }
 pub(crate) fn query_snapshot(c:&Connection,scope:&Scope,now:i64,question:&str)->Result<Snapshot,String>{
     if scope.temporary { return Ok(finish(false,vec![])); }
-    let preference:Option<String>=c.query_row("SELECT value FROM settings WHERE key='chatMemory.use'",[],|r|r.get(0))
-        .optional().map_err(error)?;
-    if preference.as_deref()==Some("false") { return Ok(finish(false,vec![])); }
+    if !crate::commands::chat_memory::preference(c,"chatMemory.use").map_err(error)? { return Ok(finish(false,vec![])); }
     if question.chars().count()>512{return Err("briefing_context_query_bound".into());}
     let terms=question.split(|c:char|!c.is_alphanumeric()).filter(|s|s.chars().count()>2).take(16).map(str::to_lowercase).collect::<Vec<_>>();
     let terms=serde_json::to_string(&terms).map_err(|_|"briefing_context_query_invalid")?;
@@ -217,8 +215,7 @@ fn durable_at(c:&Connection,scope:&Scope,root:&std::path::Path)->Result<DurableS
     use std::io::Read;
     let disabled=||DurableSnapshot{enabled:false,status:"disabled".into(),items:vec![]};
     if scope.temporary{return Ok(disabled());}
-    let preference:Option<String>=c.query_row("SELECT value FROM settings WHERE key='chatMemory.use'",[],|r|r.get(0)).optional().map_err(error)?;
-    if preference.as_deref()==Some("false"){return Ok(disabled());}
+    if !crate::commands::chat_memory::preference(c,"chatMemory.use").map_err(error)?{return Ok(disabled());}
     let mut items=Vec::new();
     for (id,path,title,profile) in [("operator-profile","09 - System/User Profile.md","Operator profile",true),("durable-memory",super::chat_memory::MEMORY_NOTE,"Durable learned memory",false)] {
         let target=super::vault_write::resolve_within(root,std::path::Path::new(path)).map_err(|_|"briefing_durable_vault_unavailable")?;

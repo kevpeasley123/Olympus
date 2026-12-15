@@ -5,22 +5,23 @@
 //! and must stay deterministic. Nothing here is force-directed: the same vault
 //! has to produce the same picture tomorrow.
 
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
-use serde::{Deserialize, Serialize};
 use walkdir::WalkDir;
+
+#[path = "orbit_metadata.rs"]
+mod orbit_metadata;
 
 use super::get_vault_path;
 use super::project_notes::load_project_notes;
 
-/// Drawn-node ceiling. Well above the current vault, deliberately — it should
-/// exist before it is needed rather than be invented during an incident.
+/// Hop view ceiling. Orbit can restore a bounded set of declared records
+/// separately without changing the original graph's radius or counts.
 const NODE_CAP: usize = 120;
 
-/// Outbound link targets per file, held while the file's mtime is unchanged.
-/// The same pattern the Pantheon scan uses; a scan that finds no edits reads no
-/// file contents at all.
+/// A note in this scan's hop view. No body text crosses this boundary.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GraphNode {
@@ -47,6 +48,9 @@ pub struct GraphEdge {
 pub struct VaultGraph {
     pub nodes: Vec<GraphNode>,
     pub edges: Vec<GraphEdge>,
+    /// Presentation-only links. The hop graph keeps its original scope and cap.
+    #[serde(default)]
+    pub orbit: orbit_metadata::OrbitMetadata,
     /// Declared project notes — the graph's anchors.
     pub project_count: u32,
     /// Anchors that actually have an edge.
@@ -184,11 +188,43 @@ fn extract_links(content: &str) -> Vec<String> {
     targets
 }
 
-/// Link targets are matched on file stem, which is how Obsidian resolves them.
-fn stem_of(target: &str) -> String {
-    let name = target.rsplit('/').next().unwrap_or(target);
-    let base = name.rsplit_once('.').map(|(head, _)| head).unwrap_or(name);
-    base.trim().to_ascii_lowercase()
+// Try a vault path first. Bare names and shortened paths must be unique.
+// A "." can be part of a title. Only ".md" is a note extension.
+fn note_key(target: &str) -> String {
+    let key = target.trim().replace('\\', "/").to_lowercase();
+    key.strip_suffix(".md").unwrap_or(&key).to_owned()
+}
+
+#[derive(Default)]
+struct Destinations {
+    exact: HashMap<String, usize>,
+    suffix: HashMap<String, Option<usize>>,
+}
+impl Destinations {
+    fn insert(&mut self, path: &str, index: usize) {
+        let name = note_key(path);
+        self.exact.insert(name.clone(), index);
+        let mut tail = name.as_str();
+        loop {
+            self.suffix
+                .entry(tail.to_owned())
+                .and_modify(|value| *value = None)
+                .or_insert(Some(index));
+            let Some((_, rest)) = tail.split_once('/') else {
+                break;
+            };
+            tail = rest;
+        }
+    }
+    fn resolve(&self, target: &str) -> Option<usize> {
+        let name = note_key(target);
+        if name.contains('/') {
+            if let Some(index) = self.exact.get(&name) {
+                return Some(*index);
+            }
+        }
+        self.suffix.get(&name).copied().flatten()
+    }
 }
 
 pub fn build_vault_graph() -> Result<VaultGraph, String> {
@@ -239,13 +275,10 @@ fn build_vault_graph_at(
     // Stable ordering, so the layout the frontend derives is stable too.
     files.sort();
 
-    let mut by_stem: HashMap<String, usize> = HashMap::new();
+    let mut destinations = Destinations::default();
+    let mut inventory = orbit_metadata::Inventory::default();
     for (index, path) in files.iter().enumerate() {
-        let stem = path
-            .file_stem()
-            .map(|s| s.to_string_lossy().to_ascii_lowercase())
-            .unwrap_or_default();
-        by_stem.entry(stem).or_insert(index);
+        destinations.insert(&relative(&vault, path), index);
     }
 
     let mut adjacency: Vec<HashSet<usize>> = vec![HashSet::new(); files.len()];
@@ -258,16 +291,19 @@ fn build_vault_graph_at(
         // on every scan makes link removal authoritative even on filesystems
         // with coarse mtimes: this graph is derived, never accumulated.
         let targets = match fs::read_to_string(path) {
-            Ok(content) => extract_links(&content),
+            Ok(content) => {
+                inventory.observe(&relative(&vault, path), content.as_bytes());
+                extract_links(&content)
+            }
             Err(_) => Vec::new(),
         };
 
         for target in &targets {
-            match by_stem.get(&stem_of(target)) {
-                // Broken targets are not nodes. Four of this vault's are a
-                // canvas, a base, a PDF and a bare folder — none is a note.
+            match destinations.resolve(target) {
+                // Unresolved references can include folders, other asset
+                // types, excluded notes and ambiguous names.
                 None => broken_links += 1,
-                Some(&other) if other != index => {
+                Some(other) if other != index => {
                     adjacency[index].insert(other);
                     adjacency[other].insert(index);
                     let key = (index.min(other), index.max(other));
@@ -346,9 +382,7 @@ fn build_vault_graph_at(
             .filter_map(|edge| {
                 if edge.from == project.id && hop_by_id.get(&edge.to) == Some(&Some(1)) {
                     Some(edge.to.clone())
-                } else if edge.to == project.id
-                    && hop_by_id.get(&edge.from) == Some(&Some(1))
-                {
+                } else if edge.to == project.id && hop_by_id.get(&edge.from) == Some(&Some(1)) {
                     Some(edge.from.clone())
                 } else {
                     None
@@ -383,6 +417,7 @@ fn build_vault_graph_at(
         nodes.truncate(NODE_CAP);
     }
 
+    let orbit = inventory.project(&nodes, &edges, dropped);
     let kept: HashSet<&String> = nodes.iter().map(|n| &n.id).collect();
     let edges = edges
         .into_iter()
@@ -394,6 +429,7 @@ fn build_vault_graph_at(
     Ok(VaultGraph {
         nodes,
         edges,
+        orbit,
         project_count,
         connected_project_count,
         hop_one_count,
@@ -416,10 +452,8 @@ mod tests {
     use super::*;
 
     fn temp_vault(name: &str) -> (PathBuf, HashSet<String>) {
-        let vault = std::env::temp_dir().join(format!(
-            "olympus-vault-graph-{name}-{}",
-            std::process::id()
-        ));
+        let vault =
+            std::env::temp_dir().join(format!("olympus-vault-graph-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&vault);
         fs::create_dir_all(vault.join("01 - Projects")).unwrap();
         fs::create_dir_all(vault.join("02 - Research")).unwrap();
@@ -442,10 +476,91 @@ mod tests {
         fs::write(vault.join("01 - Projects/Project Alpha.md"), "# Alpha\n").unwrap();
         let chats = vault.join("10 - Conversations/2026/10");
         fs::create_dir_all(&chats).unwrap();
-        fs::write(chats.join("2026-10-13 Plan the week a1b2c3.md"), "[[Project Alpha]]\n").unwrap();
+        fs::write(
+            chats.join("2026-10-13 Plan the week a1b2c3.md"),
+            "[[Project Alpha]]\n",
+        )
+        .unwrap();
         let graph = build_vault_graph_at(vault.clone(), projects).unwrap();
-        assert!(graph.nodes.iter().all(|node| !node.id.starts_with("10 - Conversations/")));
+        assert!(graph
+            .nodes
+            .iter()
+            .all(|node| !node.id.starts_with("10 - Conversations/")));
         fs::remove_dir_all(&vault).ok();
+    }
+
+    #[test]
+    fn orbit_links_require_unambiguous_destinations() {
+        let (vault, projects) = temp_vault("orbit-resolution");
+        fs::write(vault.join("01 - Projects/Project Alpha.md"),
+            "[[Same]] [[wrong/Same]] [[02 - Research/Same.md|source]] [[Build 2.5]] [[Diagram.canvas]]").unwrap();
+        for name in [
+            "01 - Projects/Same.md",
+            "02 - Research/Same.md",
+            "Build 2.md",
+            "Build 2.5.md",
+            "Diagram.md",
+        ] {
+            fs::write(vault.join(name), "plain").unwrap();
+        }
+        let graph = build_vault_graph_at(vault.clone(), projects).unwrap();
+        assert_eq!(
+            connected_notes(&graph),
+            HashSet::from([
+                "02 - Research/Same.md".to_string(),
+                "Build 2.5.md".to_string()
+            ])
+        );
+        assert_eq!(graph.broken_links, 3);
+        let _ = fs::remove_dir_all(vault);
+    }
+
+    #[test]
+    fn orbit_recovers_declared_sessions_beyond_the_hop_cap() {
+        let (vault, mut projects) = temp_vault("orbit-session");
+        for name in ["Alpha", "Beta"] {
+            let path = format!("01 - Projects/Project {name}.md");
+            projects.insert(path.clone());
+            fs::write(
+                vault.join(path),
+                format!("---\ntype: project\nproject_id: {name}\naliases: [Both]\n---\n"),
+            )
+            .unwrap();
+        }
+        for n in 0..NODE_CAP {
+            fs::write(vault.join(format!("02 - Research/Test {n}.md")), "plain").unwrap();
+        }
+        let sessions = "08 - Daily Briefs/Sessions";
+        fs::create_dir_all(vault.join(sessions)).unwrap();
+        for (id, metadata) in [
+            ("one", "project_ids: [alpha]"),
+            (
+                "two",
+                "project_ids: [Beta, Alpha]\ncorrects: [one]\nrecorded_at: '2026-12-14'",
+            ),
+            ("ambiguous", "project: Both"),
+            ("skip", "memory_exclude: true\nproject: Alpha"),
+            ("missing", "project: Missing"),
+        ] {
+            fs::write(vault.join(format!("{sessions}/{id}.md")), format!(
+                "---\ntype: session-record\nschema_version: 1\nrecord_id: {id}\ntitle: Saved {id}\n{metadata}\n---\nPRIVATE BODY")).unwrap();
+        }
+        let graph = build_vault_graph_at(vault.clone(), projects).unwrap();
+        assert_eq!(graph.nodes.len(), NODE_CAP);
+        let data = serde_json::to_value(&graph).unwrap();
+        let orbit = &data["orbit"];
+        assert_eq!(orbit["notes"].as_array().unwrap().len(), 2);
+        assert_eq!(orbit["notes"][0]["title"], "Saved two");
+        assert_eq!(orbit["notes"][0]["excerptRevision"].as_str().unwrap().len(), 64);
+        assert_eq!(
+            orbit["notes"][0]["projectNotes"].as_array().unwrap().len(),
+            2
+        );
+        assert_eq!(orbit["links"][0]["kind"], "corrects");
+        assert_eq!(orbit["links"][0]["to"], format!("{sessions}/one.md"));
+        assert_eq!(orbit["omitted"], graph.dropped - 2);
+        assert!(!data.to_string().contains("PRIVATE BODY"));
+        let _ = fs::remove_dir_all(vault);
     }
 
     #[test]
@@ -460,9 +575,12 @@ mod tests {
     }
 
     #[test]
-    fn stem_matching_ignores_folders_and_extensions() {
-        assert_eq!(stem_of("02 - Research/Some Note.md"), "some note");
-        assert_eq!(stem_of("Olympus Map.canvas"), "olympus map");
+    fn note_keys_preserve_folders_and_non_markdown_suffixes() {
+        assert_eq!(
+            note_key("02 - Research/Some Note.md"),
+            "02 - research/some note"
+        );
+        assert_eq!(note_key("Olympus Map.canvas"), "olympus map.canvas");
     }
 
     #[test]

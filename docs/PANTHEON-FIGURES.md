@@ -138,8 +138,9 @@ Nothing is estimated: no progress percentage, tool use or activity is invented.
 
 A run that disappears without a recorded completed step returns the figure to
 idle: a cancellation is not shown as success. Zeus coordinates whenever any
-run is live. The session indicator shows the recorded step label and the
-time since the mission's recorded start, or "Awaiting your approval".
+run is live. The session indicator shows the recorded step or current file
+and its status. The indicator does not tick each second. See
+[Explore stars](COMMAND-MISSION-PANTHEON.md#explore-stars).
 
 ## Building the statues
 

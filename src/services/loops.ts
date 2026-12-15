@@ -34,7 +34,7 @@ export function describeScore(card: LoopCard): string {
 
 export interface CheckStat { id: string; passed: number; total: number; lastFailure: string | null }
 export interface Expectation { id: string; statement: string; kevinSaid: string; saidOn: string; source: string; status: "proposed" | "approved" | "retired"; checks: CheckStat[] }
-export interface VisionReport { score: number | null; passed: number; total: number; expectations: Expectation[] }
+export interface VisionReport { weeklyEnabled?: boolean; score: number | null; passed: number; total: number; expectations: Expectation[] }
 
 export async function readVision(days = 7): Promise<VisionReport | null> {
   if (!isTauriRuntime()) return null;
@@ -53,7 +53,7 @@ export function describeExpectation(expectation: Expectation): string {
   return `${passed} of ${total} checks passed${broken.length ? `. Last miss: ${broken[0]}` : ""}.`;
 }
 
-export interface Proposal { id: number; runId: string; kind: "instruction" | "setting" | "check" | "build"; skill: string; title: string; detail: string; expectation: string; status: "proposed" | "accepted" | "dismissed" | "done"; createdAt: string; decidedAt: string | null }
+export interface Proposal { id: number; runId: string; kind: "instruction" | "setting" | "check" | "build"; skill: string; title: string; detail: string; expectation: string; status: "proposed" | "accepted" | "dismissed" | "done"; createdAt: string; decidedAt: string | null; outsideGuidanceWindow?: boolean }
 export async function readProposals(): Promise<Proposal[]> {
   if (!isTauriRuntime()) return [];
   return invoke<Proposal[]>("vision_proposals");

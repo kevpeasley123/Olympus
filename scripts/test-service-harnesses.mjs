@@ -13,6 +13,7 @@ const raw={name:'raw',setup(b){
   b.onLoad({filter:/.*/,namespace:'raw'},async a=>({contents:await readFile(a.path,'utf8'),loader:'text'}));
 }};
 const results=[];
+harnesses.push(['skillRuns','runSkillRunsHarness']);
 for(const [file,run] of harnesses){
   await build({entryPoints:[`src/services/${file}.harness.ts`],bundle:true,format:'esm',platform:'neutral',outfile:`output/tests/${file}.harness.mjs`,logLevel:'warning',external:['@tauri-apps/*'],plugins:[raw]});
   const result=await (await import(`../output/tests/${file}.harness.mjs`))[run]();

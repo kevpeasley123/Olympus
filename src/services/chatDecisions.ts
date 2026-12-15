@@ -1,4 +1,5 @@
-import { decideExpectation, decideProposal, proposalEffect, readProposals, readVision, type Expectation, type Proposal } from "./loops";
+import { invoke } from "@tauri-apps/api/core";
+import { proposalEffect, readProposals, readVision, type Expectation, type Proposal } from "./loops";
 
 /**
  * Kevin deciding on the weekly review's proposals and on his expectations from
@@ -9,17 +10,28 @@ import { decideExpectation, decideProposal, proposalEffect, readProposals, readV
  */
 export interface ChatDecision { action: "accept" | "dismiss" | "list"; proposals: boolean; expectations: boolean }
 
-const ACCEPT = /\b(?:accept|approve|adopt)\b/i, DISMISS = /\b(?:dismiss|reject|decline)\b/i;
-const LIST = /\b(?:what are|what were|show|list|read)\b/i, NEGATED = /\b(?:don'?t|do not|not|never|should i|can i|how do i)\b/i;
+// Match the entire utterance. A missing question mark in a transcript is common.
+const clause = /^(?:(?:i |please )?(accept|approve|adopt|dismiss|reject|decline|what are|what were|show(?: me)?|list|read) )?(?:all (?:of )?)?(?:the )?(?:pending )?(proposals|expectations)$/;
+function action(verb?: string): ChatDecision["action"] | undefined {
+  if (!verb) return;
+  if (["accept","approve","adopt"].includes(verb)) return "accept";
+  if (["dismiss","reject","decline"].includes(verb)) return "dismiss";
+  return "list";
+}
 
 export function matchChatDecision(text: string): ChatDecision | null {
-  const trimmed = text.trim();
-  if (trimmed.startsWith("/") || trimmed.split(/\s+/).length > 12 || NEGATED.test(trimmed)) return null;
-  const proposals = /\bproposals?\b/i.test(trimmed), expectations = /\bexpectations?\b/i.test(trimmed);
-  if (!proposals && !expectations) return null;
-  const accept = ACCEPT.test(trimmed), dismiss = DISMISS.test(trimmed);
-  if (accept !== dismiss && !trimmed.includes("?")) return { action: accept ? "accept" : "dismiss", proposals, expectations };
-  return !accept && !dismiss && LIST.test(trimmed) ? { action: "list", proposals, expectations } : null;
+  const normalized = text.trim().toLowerCase().replace(/[ \t]+/g, " ");
+  const parts = normalized.replace(/[.!?]$/, "").split(/,? and /);
+  if (parts.length > 2) return null;
+  const first = clause.exec(parts[0]);
+  const intent = action(first?.[1]);
+  if (!first || !intent || (intent !== "list" && normalized.endsWith("?"))) return null;
+  if (parts.length === 2) {
+    const second = clause.exec(parts[1]);
+    if (!second || first[2] === second[2] || (second[1] && action(second[1]) !== intent)) return null;
+  }
+  return { action: intent, proposals: parts.length === 2 || first[2] === "proposals",
+    expectations: parts.length === 2 || first[2] === "expectations" };
 }
 
 const NUMBERS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
@@ -55,8 +67,11 @@ export async function applyChatDecision(decision: ChatDecision): Promise<string>
   const proposals = decision.proposals ? (await readProposals()).filter(p => p.status === "proposed") : [];
   const expectations = decision.expectations ? ((await readVision())?.expectations ?? []).filter(e => e.status === "proposed") : [];
   if (decision.action !== "list") {
-    for (const p of proposals) await decideProposal(p.id, decision.action === "accept" ? "accepted" : "dismissed");
-    for (const e of expectations) await decideExpectation(e.id, decision.action === "accept" ? "approved" : "retired");
+    await invoke("decide_pending_review", {
+      proposalIds: decision.proposals ? proposals.map(p => p.id) : null,
+      expectationIds: decision.expectations ? expectations.map(e => e.id) : null,
+      accept: decision.action === "accept"
+    });
   }
   return describeDecision(decision, { proposals, expectations });
 }

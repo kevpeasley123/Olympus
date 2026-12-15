@@ -4,6 +4,7 @@ import { agentEventsSnapshot, engineLabel, groupAgentRuns, subscribeAgentEvents,
 import "./agentActivityFeed.css";
 
 const MARK: Record<AgentEvent["kind"], string> = {
+  source_read: "✓", source_edited: "✓", source_unknown: "?",
   run_started: "▸", thinking: "…", message: "”", file_read: "◦", file_edit: "✎", search: "⌕",
   command: "$", subagent_started: "⑂", plan: "≡", tool_call: "⚙", tool_failed: "!", result: "✓", error: "✕",
 };

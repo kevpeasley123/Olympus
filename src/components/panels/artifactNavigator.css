@@ -1,0 +1,70 @@
+/* The scene stays in place while the Workspace hosts the inspector. */
+.star-explore,.star-work button,.star-inspector button{font:500 12px/1.35 var(--font-body,"Inter",sans-serif);color:#cddae2;cursor:pointer}
+.star-launcher,.star-work{position:absolute;z-index:5;left:50%;transform:translateX(-50%);pointer-events:auto}
+.star-launcher{top:7px;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.star-launcher [role=alert]{position:absolute;top:35px;background:#0b1523;color:#ffe1a2;border-radius:6px;padding:5px}
+.star-orbit{font:500 11px/1.35 var(--font-body,"Inter",sans-serif);color:#d7e6f2;cursor:pointer}
+.star-orbit svg{color:#f7c572}
+.star-orbit:hover,.star-orbit:focus-visible{outline:1px solid #ffd388;outline-offset:1px}
+.star-explore,.star-orbit{background:#07131dcc;border:1px solid #8eacbc40;border-radius:22px;padding:7px 12px;display:flex;align-items:center;gap:8px;white-space:nowrap;font-size:11px}
+.star-explore svg:first-child,.star-work svg{color:#f7c572}
+.star-explore:hover,.star-explore[aria-expanded=true],.star-work button:hover{color:#fff4cf;border-color:#ecbe70aa;background:#121d26}
+.star-work{bottom:116px;display:flex;gap:6px;max-width:82%;width:max-content}
+.star-work button{background:linear-gradient(115deg,#101c28fa,#060f18f5);box-shadow:0 5px 16px #05090d70;display:flex;align-items:center;gap:9px;min-width:0;height:40px;padding:0 14px;border:1px solid #d3ac604f;border-radius:7px;white-space:nowrap}
+.star-work span{font-family:var(--font-display,"Cinzel",serif);color:#f8d9a1;font-weight:600}
+.star-work svg{flex-shrink:0}
+.star-work b{overflow:hidden;text-overflow:ellipsis;font-weight:500;color:#edf3f6}
+.star-work em{font:500 10px/1.5 var(--font-mono,monospace);color:#9ce0c9;text-transform:uppercase;letter-spacing:.04em}
+.star-work button[data-state=requested] em,.star-history [data-state=requested] span{color:#d9bc80}
+.star-work button[data-state=failed] em,.star-history [data-state=failed] span{color:#ffab91}
+.star-work button[data-state=unknown] em{color:#a8b5c0}
+.star-explore:focus-visible,.star-work button:focus-visible,.star-inspector button:focus-visible{outline:2px solid #ffd388;outline-offset:1px}
+html .app-shell .activity-deck:has(>.star-inspector)>:not(.star-inspector){display:none}
+html .app-shell .activity-deck:has(>.star-inspector){overflow:hidden;padding:0}
+.star-inspector{font:13px/1.55 var(--font-body,"Inter",sans-serif);color:#c0d1dc;overflow:auto;min-height:0;flex:1;scrollbar-width:thin;scrollbar-color:#435465 transparent;padding:0 15px 24px;width:100%;overflow-wrap:anywhere}
+.command-instrument>.star-inspector{position:absolute;background:#07101afc;top:48px;left:0;bottom:12px;max-width:300px;z-index:12;pointer-events:auto;border:1px solid #314352;border-radius:10px}
+.star-inspector header{position:sticky;top:0;background:#09141ff7;z-index:1;display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid #26333e}
+.star-inspector header span,.star-file>small,.star-inspector h3{font:500 10px/1.45 var(--font-mono,monospace);letter-spacing:.12em;text-transform:uppercase;color:#e7ba72}
+.star-inspector header button,.star-inspector .star-item,.star-inspector .star-action{border:1px solid transparent;background:transparent;display:flex;align-items:center;text-align:left;color:#d4e2ed;padding:7px;border-radius:5px;gap:8px}
+.star-inspector header button:disabled{visibility:hidden}
+.star-inspector button:hover,.star-inspector .star-action{background:#152331;border-color:#334555;color:#fbe1aa}
+.star-inspector h2{color:#f1ebe2;font:500 22px/1.25 var(--font-display,"Cinzel",serif);letter-spacing:0;margin:18px 0 8px}
+.star-inspector p{color:#b3c3d1;font-size:12px;margin:8px 0 16px}
+.star-file{margin-top:22px}
+.star-file h2{margin-top:6px;font:500 20px/1.3 var(--font-body,"Inter",sans-serif)}
+.star-inspector h3{margin:22px 0 7px;color:#9eafbf}
+.star-inspector label{background:#08111b;border:1px solid #314556;padding:0 9px;display:flex;align-items:center;gap:7px;border-radius:6px}
+.star-inspector label:focus-within{border-color:#f5cb82}
+.star-inspector label input{padding:10px 0;font:inherit;min-width:0;width:100%;color:white;background:transparent;border:0;outline:none}
+.star-inspector .star-item{width:100%;min-height:36px;font-size:13px}
+.star-item span{flex:1;min-width:0;overflow-wrap:anywhere}
+.star-item small{display:block;font-size:10px;line-height:1.5;margin-top:2px;color:#96abbe}
+.star-item svg{flex:none;color:#86badb}
+.star-item svg:last-child{color:#8397aa}
+.star-history>div{display:flex;align-items:center;justify-content:space-between;gap:7px;border-bottom:1px solid #263541;padding:9px 0;font-size:12px}
+.star-history time{color:#96b2c8;font-size:10px;white-space:nowrap}
+.star-history-what{display:grid;gap:4px;min-width:0}
+.star-history-what button{background:none;border:0;color:#90c2e3;text-align:left;padding:0;line-height:1.3;overflow-wrap:anywhere}
+.star-history-what button:hover{text-decoration:underline}
+.star-history time{flex:none}
+@media(max-height:850px){.star-work{bottom:99px}.star-work button{height:32px;padding:0 10px;gap:6px;font-size:11px}.star-explore{top:2px;font-size:10px;padding:5px 10px}}
+@media(max-height:740px){.star-work{bottom:94px}.star-work button{height:29px}.star-explore{top:0}}
+@media(max-height:699px){.star-work{bottom:4px}.star-work button{height:26px}.star-explore{top:0;padding:3px 8px}}
+@media(prefers-reduced-motion:no-preference){.star-explore,.star-work button{transition:border-color .18s ease,background-color .18s ease}}
+.command-instrument__dial[data-star-hover]{cursor:pointer}
+.star-tooltip{position:absolute;z-index:10;pointer-events:none;transform:translate(-50%,-100%);max-width:215px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#06121df7;color:#fff1c6;border:1px solid #a68d62a3;box-shadow:0 3px 14px #020a14aa;border-radius:5px;font:500 12px/1.35 var(--font-body,"Inter",sans-serif);padding:6px 10px}
+.star-key{display:flex;gap:8px 12px;flex-wrap:wrap;margin:12px 0 18px;color:#bfd1de;font-size:11px}
+.star-key span{display:flex;align-items:center;gap:6px}
+
+.star-inspector .star-links i,.star-key i{width:6px;height:6px;flex:none;display:block;border-radius:50%;box-shadow:0 0 7px currentColor}
+.star-links .star-item{padding:8px 1px;line-height:1.35;border-top:1px solid #b8d5ff16;border-radius:0}
+.star-links .star-item em{font:11px/1.4 Inter,sans-serif;max-width:38%;color:#9db6c9;text-align:right}
+.star-links .star-action{font-size:12px}
+.star-inspector .star-action+.star-action{margin-top:6px}
+
+/* Keep the resting Command field clear. Keyboard focus reveals the same
+   peripheral identity as pointing. Confirmed work has its own live status. */
+.command-instrument[data-flagship] .pantheon-figure:not(:hover,:focus-visible) .pantheon-figure__label,
+.command-instrument[data-flagship] :is(.armory-constellation,.skills-constellation):not(:has(.armory-star:is(:hover,:focus-visible))) :is(.armory-constellation__label,.architecture-label){visibility:hidden}
+.command-instrument[data-flagship] .skills-constellation{--cluster-color:#59ed9d;--cluster-glow:#59ed9d}
+.command-instrument[data-flagship] .armory-constellation{--cluster-color:#ff8955;--cluster-glow:#ff8955}
