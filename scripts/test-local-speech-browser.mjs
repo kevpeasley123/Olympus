@@ -3,10 +3,18 @@ import {chromium} from 'playwright';
 import {spawn} from 'node:child_process';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
+import {statSync} from 'node:fs';
 import assert from 'node:assert/strict';
 
-const python=process.env.OLYMPUS_VOICE_PYTHON??resolve('.local-voice/runtime/Scripts/python.exe');
-const models=process.env.OLYMPUS_VOICE_MODELS??resolve('.local-voice/models');
+// Match the desktop's voice_paths order when a previous checkout moved.
+function voicePath(key, relative, valid) {
+  const candidates=[process.env[key],process.env.APPDATA && resolve(process.env.APPDATA,'com.projectolympus.commandstation/local-voice',relative),resolve('.local-voice',relative)];
+  const path=candidates.find(p=>p && valid(statSync(p,{throwIfNoEntry:false})));
+  assert(path,'Missing installed voice dependency: '+relative);
+  return path;
+}
+const python=voicePath('OLYMPUS_VOICE_PYTHON','runtime/Scripts/python.exe',s=>s?.isFile());
+const models=voicePath('OLYMPUS_VOICE_MODELS','models',s=>s?.isDirectory());
 function worker(kind,value){
   return new Promise((done,fail)=>{
     const child=spawn(python,['-I','-X','utf8','src-tauri/src/commands/local_speech.py'],{

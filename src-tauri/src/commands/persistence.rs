@@ -344,6 +344,23 @@ pub fn load_persisted_state(db: State<Db>) -> Result<PersistedState, String> {
     load_state_from(&*locked(&db)?)
 }
 
+// Opening a provider selector should never hydrate a transcript, attached
+// evidence, voice state or unrelated account settings.
+#[tauri::command]
+pub fn load_engine_settings(db: State<Db>) -> Result<HashMap<String, String>, String> {
+    engine_settings(&*locked(&db)?).map_err(|_| "Engine settings unavailable.".into())
+}
+
+fn engine_settings(c: &Connection) -> rusqlite::Result<HashMap<String,String>> {
+    let mut query = c.prepare(
+        "SELECT key,value FROM settings WHERE key IN (
+          'briefing.provider.v1','briefing.workflow.v1','briefing.claude-model.v1',
+          'chatMemory.provider.v1','email.analysis.provider.v1')"
+    )?;
+    let rows = query.query_map([], |row| Ok((row.get(0)?,row.get(1)?)))?;
+    rows.collect()
+}
+
 fn load_state_from(connection: &Connection) -> Result<PersistedState, String> {
 
     let mut settings_query = connection
@@ -390,11 +407,12 @@ fn load_state_from(connection: &Connection) -> Result<PersistedState, String> {
 /// One chat's messages in order, with their side rows; `None` reads every
 /// message (tests and diagnostics).
 pub fn load_messages(connection: &Connection, conversation_id: Option<&str>) -> Result<Vec<LoadedMessage>, String> {
+    // The optional OR predicate forced a scan of all conversations on every
+    // switch. A scoped read can use (conversation_id, created_at) directly.
+    const MESSAGES: &str = "SELECT id, role, content, timestamp, COALESCE((SELECT sources_json FROM conversation_research WHERE message_id = conversation_messages.id), '[]'), (SELECT metadata_json FROM conversation_voice WHERE message_id = conversation_messages.id), (SELECT record_json FROM model_requests WHERE id=(SELECT request_id FROM conversation_model WHERE message_id=conversation_messages.id)), COALESCE((SELECT sources_json FROM conversation_mail WHERE message_id=conversation_messages.id), '[]'), created_at, (SELECT context_json FROM conversation_turn_context WHERE message_id=conversation_messages.id), (SELECT imported_at FROM conversation_imports WHERE message_id=conversation_messages.id) FROM conversation_messages";
+    let predicate = if conversation_id.is_some() { "conversation_id = ?1" } else { "?1 IS NULL" };
     let mut conversation_query = connection
-        .prepare(
-            "SELECT id, role, content, timestamp, COALESCE((SELECT sources_json FROM conversation_research WHERE message_id = conversation_messages.id), '[]'), (SELECT metadata_json FROM conversation_voice WHERE message_id = conversation_messages.id), (SELECT record_json FROM model_requests WHERE id=(SELECT request_id FROM conversation_model WHERE message_id=conversation_messages.id)), COALESCE((SELECT sources_json FROM conversation_mail WHERE message_id=conversation_messages.id), '[]'), created_at, (SELECT context_json FROM conversation_turn_context WHERE message_id=conversation_messages.id), (SELECT imported_at FROM conversation_imports WHERE message_id=conversation_messages.id) FROM conversation_messages \
-             WHERE ?1 IS NULL OR conversation_id = ?1 ORDER BY created_at ASC, rowid ASC",
-        )
+        .prepare(&format!("{MESSAGES} WHERE {predicate} ORDER BY created_at ASC, rowid ASC"))
         .map_err(|error| error.to_string())?;
     let rows = conversation_query
         .query_map([conversation_id], |row| {
@@ -543,6 +561,7 @@ pub(super) fn store_messages_in_transaction(transaction: &rusqlite::Transaction<
             .map_err(|error| error.to_string())?;
         if inserted == 1 {
             if !imported {
+                super::brief_chat_receipts::saved(transaction,conversation_id,&message.id).map_err(|e|e.to_string())?;
                 if let Some(plan)=&message.delivery {super::briefing::store_display(transaction,&message.id,&message.role,plan)?;}
             }
             inserted_any = true;
@@ -564,6 +583,18 @@ pub(super) fn store_messages_in_transaction(transaction: &rusqlite::Transaction<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn provider_settings_do_not_need_history_or_return_other_preferences() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch("CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT);
+            INSERT INTO settings VALUES('projectsRootPath','private'),('unrelated','private'),
+            ('briefing.workflow.v1','harness'),('email.analysis.provider.v1','codex');").unwrap();
+        let result = engine_settings(&c).unwrap();
+        assert_eq!(result.len(), 2);
+        assert_eq!(result["briefing.workflow.v1"], "harness");
+        assert_eq!(result["email.analysis.provider.v1"], "codex");
+    }
 
     #[test]
     fn briefing_feedback_context_roundtrips_and_cannot_be_added_by_replay() {

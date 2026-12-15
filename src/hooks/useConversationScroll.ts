@@ -72,6 +72,8 @@ export function useConversationScroll(open: boolean) {
     if (!open || !viewport || !content) return;
     const observer = new ResizeObserver(() => {
       if (following.current && !smooth.current) viewport.scrollTop = viewport.scrollHeight;
+      else if (!restore.current && !smooth.current && !following.current && viewport.clientHeight > 0 &&
+               viewport.scrollHeight <= viewport.clientHeight + 1) follow(true);
     });
     observer.observe(viewport); observer.observe(content);
     return () => observer.disconnect();

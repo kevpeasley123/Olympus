@@ -62,7 +62,7 @@ const clip = (text: string, limit: number) => text.length > limit ? `${text.slic
 /** A recorded step in plain words. Unknown steps keep the backend's own summary. */
 export function describeStep(event: AgentEvent): string {
   const tool = event.tool?.replace(/^mcp__olympus__/, "") ?? "";
-  if (event.kind === "tool_failed") return event.summary;
+  if (event.kind === "tool_failed" || event.kind.startsWith("source_")) return event.summary;
   switch (tool) {
     case "search_mail": return "Searching recent mail";
     case "read_mail_thread": return "Reading a mail thread";
@@ -228,7 +228,7 @@ export type TimelineKind = "start" | "plan" | "handoff" | "return" | "step" | "d
 export interface TimelineEntry { key: string; at: string; kind: TimelineKind; agent: string; to?: string; text: string }
 
 const handedTo = (summary: string) => /^Handed to ([^:]+):\s*(.*)$/.exec(summary);
-const STEP_KINDS = new Set(["tool_call", "file_read", "file_edit", "search", "command", "tool_failed"]);
+const STEP_KINDS = new Set(["tool_call", "file_read", "file_edit", "search", "command", "tool_failed", "source_read", "source_edited", "source_unknown"]);
 
 /**
  * What happened in one operation, oldest first, from recorded events and the

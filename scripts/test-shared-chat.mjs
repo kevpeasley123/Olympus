@@ -15,8 +15,18 @@ try {
    const panel=page.locator('.command-console');await panel.waitFor({state:'visible'});
    await panel.getByRole('button',{name:'Overview',exact:true}).click();assert.equal(await panel.getAttribute('data-panel-view'),'overview');
    assert(await panel.locator('.console-idle').isVisible());
-   const briefStyle=await panel.locator('.console-idle').evaluate(el=>({flex:getComputedStyle(el).flexGrow,justify:getComputedStyle(el).justifyContent}));
-   assert.equal(briefStyle.flex,'0');assert.equal(briefStyle.justify,'flex-start');
+   const briefStyle=await panel.locator('.console-idle').evaluate(el=>{
+     const css=getComputedStyle(el);
+     // Compare against the browser's own computed value. Edge can serialize
+     // flex-start as flow-start even when the stylesheet declares flex-start.
+     const probe=document.createElement('div');
+     probe.style.cssText='position:absolute;display:flex;flex-direction:column;justify-content:flex-start';
+     document.body.append(probe);
+     const start=getComputedStyle(probe).justifyContent;
+     probe.remove();
+     return {flex:css.flexGrow,justify:css.justifyContent,start};
+   });
+   assert.equal(briefStyle.flex,'0');assert.equal(briefStyle.justify,briefStyle.start);
    assert(await panel.getByRole('button',{name:'Start voice conversation',exact:true}).isVisible());
    await page.waitForTimeout(300);await page.screenshot({path:`output/shared-chat/${mode.toLowerCase()}-overview-${width}.png`});
    await panel.getByRole('button',{name:'Conversation',exact:true}).click();assert.equal(await panel.getAttribute('data-panel-view'),'conversation');

@@ -150,8 +150,7 @@ pub fn email_learning_change(db:State<'_,Db>,request:LearningRequest)->Result<()
 /// This does not classify new conversation text or infer completion from handling.
 pub(crate) fn briefing_resolutions(c:&Connection,account_id:&str,threads:&[String])->Result<Vec<Value>,String>{
     if threads.len()>12||threads.iter().any(|t|t.is_empty()||t.len()>256){return Err("briefing_resolution_scope_invalid".into());}
-    let preference:Option<String>=c.query_row("SELECT value FROM settings WHERE key='chatMemory.use'",[],|r|r.get(0)).optional().map_err(err)?;
-    if preference.as_deref()==Some("false"){return Ok(vec![]);}
+    if !crate::commands::chat_memory::preference(c,"chatMemory.use").map_err(err)?{return Ok(vec![]);}
     let a=account(c)?;if a.id!=account_id{return Err("briefing_resolution_account_changed".into());}
     let signatures=thread_signatures(c,&a)?;
     let mut seen=std::collections::HashSet::new();let mut result=Vec::new();
@@ -186,6 +185,16 @@ fn native_brief_original(c:&Connection,origin:Option<&Value>,request:&LearningRe
  let invalid=||"learning_source_changed".to_string();let origin=origin.ok_or_else(invalid)?;
  let chat=origin["conversationId"].as_str().ok_or_else(invalid)?;
  let id=origin["briefingMessageId"].as_str().ok_or_else(invalid)?;
+ if id.starts_with(brief_feedback::PREFIX) {
+  let source=brief_feedback::target(c,chat,id).ok_or_else(invalid)?;
+  if source["threadId"]!=request.thread_id || source["accountId"]!=request.account_id ||
+     source["signature"]!=request.signature || source["revision"]!=request.expected_revision {
+   return Err(invalid());
+  }
+  // A verified citation can predate attention analysis. Never synthesize
+  // a recommendation just to record a correction.
+  return Ok(json!({"kind":"olympians_brief","messageId":id}));
+ }
  let row:Option<(String,String)>=c.query_row("SELECT m.content,t.context_json FROM conversation_messages m JOIN conversation_turn_context t ON t.message_id=m.id WHERE m.id=?1 AND m.conversation_id=?2 AND m.role='assistant' AND NOT EXISTS(SELECT 1 FROM conversation_imports WHERE message_id=m.id)",params![id,chat],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(err)?;
  let(content,context)=row.ok_or_else(invalid)?;let context:Value=serde_json::from_str(&context).map_err(|_|invalid())?;
  let brief=&context["briefing"];if brief["kind"]!="model_synthesis"{return Err(invalid())}
@@ -229,8 +238,7 @@ mod durable_tests {
 /// A changed/aged-out source is returned as historical context, never a live resolution.
 pub(crate) fn durable_corrections(c:&Connection,account_id:&str,threads:&[String])->Result<Vec<Value>,String>{
     if threads.len()>48||threads.iter().any(|id|id.is_empty()||id.len()>256){return Err("durable_correction_scope_invalid".into());}
-    let enabled:Option<String>=c.query_row("SELECT value FROM settings WHERE key='chatMemory.use'",[],|r|r.get(0)).optional().map_err(err)?;
-    if enabled.as_deref()==Some("false"){return Ok(vec![]);}
+    if !crate::commands::chat_memory::preference(c,"chatMemory.use").map_err(err)?{return Ok(vec![]);}
     let a=account(c)?;if a.id!=account_id{return Err("durable_correction_account_changed".into());}
     let signatures=thread_signatures(c,&a)?;
     let mut result=Vec::new();let mut seen=std::collections::BTreeSet::new();

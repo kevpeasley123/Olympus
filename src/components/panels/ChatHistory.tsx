@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import { MessageSquarePlus, History, EyeOff, Pencil, Trash2, X } from "lucide-react";
+import { MessageSquarePlus, History, EyeOff, Pencil, Trash2, X, ChevronsLeftRight, ChevronsRightLeft } from "lucide-react";
 import { chatsAvailable, listConversations, searchConversations } from "../../services/conversations";
 import type { ChatSession, ConversationSearchHit, ConversationSummary } from "../../services/conversations";
 import { formatWhen } from "../../services/time";
@@ -9,7 +9,8 @@ export interface ChatControls {
   session: ChatSession;
   /** Starts a fresh chat; returns why it could not, or null. */
   onNew: (temporary?: boolean) => string | null;
-  onOpen: (id: string, title: string) => Promise<string | null>;
+  /** null means opened; undefined means superseded by a newer selection. */
+  onOpen: (id: string, title: string) => Promise<string | null | undefined>;
   onRename: (id: string, title: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   /** The list knows a newer title for the open chat (a rename, the memory pass). */
@@ -17,7 +18,8 @@ export interface ChatControls {
 }
 
 /** The open chat's name and the controls that change which chat is open. */
-export function ChatSessionBar({ chats, title, disabled, open, onToggle, onOpened }: {
+export function ChatSessionBar({ chats, title, disabled, open, onToggle, onOpened, wide, onWide }: {
+  wide?: boolean; onWide?: () => void;
   chats: ChatControls; title: string; disabled: boolean; open: boolean;
   onToggle: () => void; onOpened: () => void;
 }) {
@@ -28,6 +30,10 @@ export function ChatSessionBar({ chats, title, disabled, open, onToggle, onOpene
     <p className="chat-session-title" title={title}>{temporary && <EyeOff size={12} aria-hidden="true" />}<span>{title}</span>
       {temporary && <small>Not saved · no memory</small>}</p>
     <div className="chat-session-actions">
+      {onWide && <button className="ghost-icon-action chat-wide-toggle" type="button" aria-label="Wide conversation"
+        aria-pressed={wide} title={wide ? "Return to the dashboard · Esc" : "Widen conversation"} onClick={onWide}>
+        {wide ? <ChevronsRightLeft size={14}/> : <ChevronsLeftRight size={14}/>}
+      </button>}
       <button type="button" className="ghost-icon-action" aria-pressed={open} aria-label="Chats" title="Chats · search earlier conversations" onClick={onToggle}><History size={14} /></button>
       <button type="button" className="ghost-icon-action" aria-label="New chat" title="New chat" disabled={disabled} onClick={() => start(false)}><MessageSquarePlus size={14} /></button>
     </div>
@@ -36,7 +42,8 @@ export function ChatSessionBar({ chats, title, disabled, open, onToggle, onOpene
 }
 
 /** Earlier chats, newest first, and a search over every stored message. */
-export function ChatHistory({ chats, disabled, onClose, onOpened }: {
+export function ChatHistory({ chats, disabled, onClose, onOpened, drafts }: {
+  drafts?: { id: string; preview: string; resume: () => string | null }[];
   chats: ChatControls; disabled: boolean; onClose: () => void; onOpened: () => void;
 }) {
   const [list, setList] = useState<ConversationSummary[] | null>(null);
@@ -67,9 +74,8 @@ export function ChatHistory({ chats, disabled, onClose, onOpened }: {
   }, [query]);
 
   async function open(id: string, title: string) {
-    if (id === currentId) { onOpened(); return; }
     const reason = await chats.onOpen(id, title);
-    if (reason) setError(reason); else onOpened();
+    if (reason) setError(reason); else if (reason === null) onOpened();
   }
   async function rename(id: string, title: string) {
     try { await chats.onRename(id, title); setRenaming(null); await refresh(); }
@@ -98,6 +104,16 @@ export function ChatHistory({ chats, disabled, onClose, onOpened }: {
         </button>
       </li>)}
     </ol> : <ol className="chat-history-list" aria-label="Earlier chats">
+      {drafts?.map(draft => <li key={draft.id}>
+        <button type="button" className="chat-history-open" disabled={disabled} onClick={() => {
+          const reason = draft.resume();
+          if (reason) setError(reason); else onOpened();
+        }}>
+          <strong>Resume unsent draft</strong>
+          <span className="chat-history-snippet">{draft.preview}</span>
+          <small>This window only</small>
+        </button>
+      </li>)}
       {available && list?.length === 0 && <li className="chat-history-empty">No saved chats yet.</li>}
       {list?.map(chat => <li key={chat.id} data-current={chat.id === currentId || undefined}>
         {renaming === chat.id ? <form className="chat-history-rename" onSubmit={event => { event.preventDefault(); void rename(chat.id, new FormData(event.currentTarget).get("title") as string); }}>

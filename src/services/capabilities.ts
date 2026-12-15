@@ -44,6 +44,9 @@ export interface SkillDescriptor extends CapabilityBase {
   kind: "skill";
   version: number;
   instructions?: string;
+  saved?: boolean;
+  savedKind?:"guidance"|"program";
+  suggestionsEnabled?:boolean|null;
   purpose: string;
   inputs: string;
   output: string;

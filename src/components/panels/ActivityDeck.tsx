@@ -20,6 +20,7 @@ export interface DeckRosterEntry {
   bind: Record<string, unknown>;
 }
 interface Props {
+  workspace?: ReactNode;
   roster: readonly DeckRosterEntry[] | null;
   /** The column's Activity / Armory switch, drawn under the heading. */
   tabs?: ReactNode;
@@ -80,7 +81,7 @@ function AgentCard({ agent, open, onToggle, bind }: { agent: DeckAgent; open: bo
  * Everything shown is recorded state (`services/activityDeck.ts`); when
  * nothing is running the deck is quiet rather than filled.
  */
-export function ActivityDeck({ roster, tabs, onInspectProfile, children }: Props) {
+export function ActivityDeck({ roster, tabs, onInspectProfile, children, workspace }: Props) {
   const { runs, skills } = useSyncExternalStore(subscribeSkillRuns, skillRunsSnapshot);
   const events = useSyncExternalStore(subscribeAgentEvents, agentEventsSnapshot);
   const deck = buildDeck(runs, events, skills);
@@ -107,6 +108,7 @@ export function ActivityDeck({ roster, tabs, onInspectProfile, children }: Props
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [handoffKey]);
   const live = operation?.status === "running";
+  const compactResult = workspace && operation?.status === "completed" ? operation : null;
   // Mission steps recorded outside the skill runner keep their place: an Olympian holding one is working.
   const missionAgents: DeckAgent[] = (roster ?? []).filter(entry => entry.mission && !deck.agents.some(agent => agent.agent === entry.id && isLive(agent.status)))
     .map(entry => ({ agent: entry.id, status: (entry.mission!.waiting ? "blocked" : "running") as DeckStatus, activity: entry.mission!.waiting ? "Waiting for your approval" : entry.mission!.step, runId: null, assignment: entry.mission!.title, recent: [], finding: null, error: null }));
@@ -122,17 +124,17 @@ export function ActivityDeck({ roster, tabs, onInspectProfile, children }: Props
   return <>
     <header className="armory-heading deck-heading">
       <Layers className="deck-heading-mark" size={26} strokeWidth={1.4} aria-hidden="true"/>
-      <div><h2>Activity Deck</h2><p>Agent operations · {live || missionAgents.length ? "Live" : "Idle"}</p></div>
+      <div><h2>{workspace ? "Workspace" : "Activity Deck"}</h2>{!workspace && <p>Agent operations · {live || missionAgents.length ? "Live" : "Idle"}</p>}</div>
     </header>
     {tabs}
 
     {/* Delegations are Olympians holding live work right now: skill-runner agents and recorded mission steps. */}
-    <p className="deck-delegations" data-active={working > 0 || undefined} role="status">
+    {(!workspace || working > 0) && <p className="deck-delegations" data-active={working > 0 || undefined} role="status">
       <span className="deck-delegations-dot" aria-hidden="true"/>
       {working === 0 ? "No active delegations" : `${working} active delegation${working === 1 ? "" : "s"}`}
-    </p>
+    </p>}
 
-    {operation ? <button type="button" className="deck-operation" data-status={operation.status} onClick={() => setInspecting(true)} aria-haspopup="dialog" aria-label={`Inspect operation: ${operation.title}`}>
+    {operation && !compactResult ? <button type="button" className="deck-operation" data-status={operation.status} onClick={() => setInspecting(true)} aria-haspopup="dialog" aria-label={`Inspect operation: ${operation.title}`}>
       {operation.status === "completed" ? <CheckCircle2 className="deck-operation-mark" size={26} strokeWidth={1.4} aria-hidden="true"/> : <Crosshair className="deck-operation-mark" size={30} strokeWidth={1.1} aria-hidden="true"/>}
       <span className="deck-operation-copy">
         <span className="deck-operation-state"><small>{live ? "Active operation" : `Last operation · ${since(operation.finishedAt ?? operation.startedAt)}`}</small><em className="deck-status deck-outcome" data-status={operation.status}>{STATUS_LABEL[operation.status]}</em></span>
@@ -146,19 +148,19 @@ export function ActivityDeck({ roster, tabs, onInspectProfile, children }: Props
       {live && operation.lastEventAt && Date.now() - new Date(operation.lastEventAt).getTime() > QUIET_MS && <span className="deck-operation-quiet" role="status">No activity recorded since {clock(operation.lastEventAt)}</span>}
       {operation.status === "failed" && (() => { const failure = classifyFailure(operation.run?.error ?? operation.line); return <span className="deck-operation-blocker" data-kind={failure.kind}>{failure.label}</span>; })()}
       {live && <span className="deck-bar" data-measured={percent !== null || undefined} role={percent !== null ? "progressbar" : undefined} aria-valuemin={percent !== null ? 0 : undefined} aria-valuemax={percent !== null ? 100 : undefined} aria-valuenow={percent ?? undefined}><i style={percent !== null ? { width: `${percent}%` } : undefined}/></span>}
-    </button> : <div className="deck-operation deck-operation--idle">
+    </button> : workspace ? null : <div className="deck-operation deck-operation--idle">
       <Crosshair className="deck-operation-mark" size={30} strokeWidth={1.1} aria-hidden="true"/>
       <span className="deck-operation-copy"><small>No active operation</small><span>Olympus is standing by. Ask in the chat to begin.</span></span>
     </div>}
 
-    {operation && <Timeline key={operation.id} entries={timeline}/>}
+    {operation && !compactResult && <Timeline key={operation.id} entries={timeline}/>}
 
     {cards.length > 0 && <section className="deck-section" aria-label="Agent activity">
       <h3>Agent activity <span>({working} active)</span></h3>
       <ul className="deck-agents">{cards.map(agent => { const key = `${agent.runId ?? "queued"}:${agent.agent}`; return <AgentCard key={key} agent={agent} open={expanded === key} onToggle={() => setExpanded(expanded === key ? null : key)} bind={bindFor(agent.agent)}/>; })}</ul>
     </section>}
 
-    <section className="deck-section deck-idle" aria-label="Idle agents">
+    {workspace ?? <section className="deck-section deck-idle" aria-label="Idle agents">
       <h3>Agents <span>(idle)</span></h3>
       {!roster ? <p className="deck-note">Reading the roster…</p> : idle.length === 0 ? <p className="deck-note">Every Olympian is assigned.</p> : <ul>{idle.map(entry => { const last = settled.get(entry.id); const open = profile === entry.id; return <li key={entry.id} data-open={open || undefined}>
         <button type="button" className="deck-idle-row" aria-expanded={open} onClick={() => setProfile(open ? null : entry.id)} {...entry.bind}>
@@ -173,8 +175,16 @@ export function ActivityDeck({ roster, tabs, onInspectProfile, children }: Props
           <button type="button" className="deck-link" onClick={() => onInspectProfile(entry.id)}>Open profile</button>
         </div>}
       </li>; })}</ul>}
-    </section>
+    </section>}
 
+    {compactResult && <section className="deck-section">
+      <h3>Last completed</h3>
+      <button type="button" className="workspace-result" onClick={() => setInspecting(true)} aria-haspopup="dialog">
+        <CheckCircle2 size={15} aria-hidden="true"/>
+        <span>{compactResult.run?.skillId === "opening-brief" ? "Opening brief" : compactResult.title}</span>
+        <small>{since(compactResult.finishedAt ?? compactResult.startedAt)}</small>
+      </button>
+    </section>}
     <div className="deck-actions">
       {children}
       <button type="button" className="deck-link deck-diagnostics" onClick={() => window.dispatchEvent(new Event("olympus:open-diagnostics"))}>Diagnostics</button>
@@ -184,6 +194,7 @@ export function ActivityDeck({ roster, tabs, onInspectProfile, children }: Props
       {operation && <>
         <header><div><small>{operation.status === "running" ? "Active operation" : "Operation"}{operation.run ? ` · ${engineLabel(operation.run.engine)}` : ""}</small><h2>{operation.title}</h2><p data-status={operation.status}>{operation.line}</p></div><button type="button" className="armory-close" onClick={() => setInspecting(false)} aria-label="Close operation"><X size={18}/></button></header>
         <div className="deck-dialog-body">
+          {compactResult && <Timeline key={compactResult.id} entries={timeline}/>}
           <ul className="deck-dialog-agents">{deck.agents.map(agent => <li key={`${agent.runId}:${agent.agent}`} data-status={agent.status}>
             <span className="deck-emblem deck-emblem--small"><AgentEmblem id={agent.agent} size={17}/></span>
             <div><strong>{DECK_ROLES[agent.agent]?.name ?? agent.agent} <span className="deck-status" data-status={agent.status}>{STATUS_LABEL[agent.status]}</span></strong>

@@ -1,7 +1,7 @@
 import {invoke} from "@tauri-apps/api/core";
 import type {ModelCapability} from "./modelRouting";
 
-export interface SkillRecommendation {skillId:string;name:string;description:string;version:string;source:string;contentHash:string;byteCount:number;reason:string;proposalId:string;expiresAt:number;provider:string;model:string}
+export interface SkillRecommendation {skillId:string;output?:import("./armoryOutputs").OutputKind;name:string;description:string;version:string;source:string;contentHash:string;byteCount:number;reason:string;proposalId:string;expiresAt:number;provider:string;model:string}
 export interface SkillReview {task:string;requestId:string;recommendations:SkillRecommendation[]}
 let review:SkillReview|null=null;
 let settle:((id:string|null|undefined)=>void)|null=null;
@@ -28,13 +28,16 @@ export function cancelSkillReview(requestId:string):boolean{
  resolveSkillReview(undefined);
  return true;
 }
-export async function requestSkillReview(task:string,capability:ModelCapability,requestId:string):Promise<string|null>{
+export async function requestSkillReview(task:string,capability:ModelCapability,requestId:string,conversationProvider:import('./conversationProvider').ConversationProvider,claudeModel:string|undefined,intent:string,codexModel?:string,requestedSkill?:import("../types").RequestedSkill):Promise<string|null>{
  if(checking||review)throw Error("Another skill review is waiting for a decision.");
  const current=++generation;checking=requestId;
  let items:SkillRecommendation[];
- try{items=await invoke("recommend_resource_skills",{task,capability,requestId});}
+ try{items=await invoke("recommend_resource_skills",{task,capability,requestId,conversationProvider,claudeModel,intent,codexModel,requestedSkill});}
  catch(error){if(current===generation)checking=null;throw error;}
  if(current!==generation){void cancelProposals(items);throw Error("Request cancelled before skill review.");}
+ if(requestedSkill&&(items.length!==1||items[0].skillId!==requestedSkill.id)){
+   checking=null;void cancelProposals(items);throw Error("The selected Armory entry is unavailable. Choose it again.");
+ }
  if(!items.length){checking=null;return null;}
  const selected=await new Promise<string|null|undefined>(resolve=>{settle=resolve;review={task,requestId,recommendations:items};emit();});
  if(selected===undefined)throw Error("Request cancelled. No skill was applied and no assistant request was sent.");

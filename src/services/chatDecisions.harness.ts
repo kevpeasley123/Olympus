@@ -10,6 +10,14 @@ export function runChatDecisionsHarness() {
   same("accept the proposals and approve the expectations", { action: "accept", proposals: true, expectations: true });
   same("Dismiss the proposals", { action: "dismiss", proposals: true, expectations: false });
   same("What are the proposals?", { action: "list", proposals: true, expectations: false });
+  for (const text of [
+    "I might approve the proposals tomorrow", "I didn’t approve the proposals", "Don’t accept the proposals",
+    "approve only the first proposal", "Explain why you should accept the proposals", "If I approve the proposals what happens",
+    "I approve the expectations except the last one", "Reject one proposal", "accept the proposal", "accept proposals if cheap",
+    "Accept the proposals and dismiss the expectations", '"Accept the proposals"', "show how to approve proposals",
+    "I won't decline the expectations", "I was told to approve the proposals", "Don't reject expectations"
+  ]) same(text, null);
+  same("Please approve all the proposals and expectations.", { action: "accept", proposals: true, expectations: true });
   // A question, a refusal, a mention or a long sentence is conversation, not a decision.
   for (const text of ["Should I accept the proposals?", "Don't accept the proposals yet", "Accept the proposals?", "Why did the review make those proposals",
     "I accept", "/ask accept the proposals", "I think I might accept the proposals once I have read through each of them carefully tonight"]) same(text, null);

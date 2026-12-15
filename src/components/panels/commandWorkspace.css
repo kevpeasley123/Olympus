@@ -1,0 +1,32 @@
+.command-workspace { display:grid; grid-template-columns:minmax(0,1fr); gap:22px; margin:4px 0 8px; }
+.command-workspace > div { min-width:0; }
+@media (min-width:1201px) and (max-height:850px) {
+  html .app-shell .olympus-armory.activity-deck:has(.command-workspace) { gap:8px; padding-block:12px; }
+  .activity-deck .command-workspace { gap:12px; margin-block:0; }
+  .activity-deck .command-workspace.command-workspace button { padding-block:5px; min-height:29px; }
+}
+.activity-deck .deck-operation-copy { grid-template-columns:minmax(0,1fr); }
+.activity-deck .deck-operation-state { flex-wrap:wrap; }
+.activity-deck .workspace-result {
+  width:100%; display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center;
+  gap:9px; padding:8px; border:0; background:transparent; text-align:left; border-radius:6px;
+}
+.workspace-result svg { color:#8fccac; }
+.workspace-result small { color:#a9bcc9; }
+.workspace-result span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.activity-deck .workspace-result:hover { background:#95c4df14; }
+.activity-deck .command-workspace button {
+  display:flex; align-items:center; gap:10px; width:100%; padding:8px;
+  background:none; border:1px solid transparent; border-radius:6px;
+  text-align:left; color:#c6d3dd; font-size:13px;
+}
+.command-workspace button span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.command-workspace svg { flex:none; color:#90a9ba; }
+.command-workspace button:disabled { opacity:.55; cursor:default; }
+.activity-deck .command-workspace .workspace-new {
+  margin-bottom:20px; padding:10px; border-color:#d2b17240; background:#d2b1720d;
+}
+.activity-deck .workspace-new svg, .activity-deck .command-workspace .workspace-all { color:#d7b77f; }
+.activity-deck .command-workspace button:is(:hover:not(:disabled), [aria-current]) {
+  background:#95c4df14; color:#fff; border-color:#95c4df24;
+}

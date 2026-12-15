@@ -24,7 +24,7 @@ pub(crate) const CLAUDE_MODELS: &[(&str, &str)] = &[
     ("claude-sonnet-4-6", "Sonnet 4.6"),
 ];
 const DEFAULT_MODEL: &str = "claude-sonnet-5-5";
-fn claude_model(requested: Option<&str>) -> Result<(&'static str, &'static str), String> {
+pub(super) fn claude_model(requested: Option<&str>) -> Result<(&'static str, &'static str), String> {
     let id = requested.unwrap_or(DEFAULT_MODEL);
     CLAUDE_MODELS.iter().copied().find(|(known, _)| *known == id)
         .ok_or_else(|| "That Claude model is not offered for subscription chat. Nothing was sent.".into())
@@ -138,11 +138,11 @@ pub(crate) fn require_generation(app_data: &Path) -> Result<(), String> {
     read_authorization(app_data).map(|_| ())
 }
 
-pub async fn complete(
+pub(super) async fn complete(
     app_data: PathBuf,
     requested_model: Option<&str>,
     system: String,
-    evidence: String,
+    evidence: super::assistant::TurnMaterial,
     history: Vec<ChatTurn>,
     voice: bool,
     on_event: tauri::ipc::Channel<AssistantStreamEvent>,
@@ -706,6 +706,18 @@ impl Protocol {
             }
             // Observed in 2.1.284: "requesting" before the model call.
             Some("system") if v["subtype"] == "status" => {}
+            // The provider owns this retry inside the existing request deadline.
+            // A notice supplies neither output nor permission to replay the turn.
+            Some("system") if v["subtype"] == "api_retry" => {
+                let valid_attempt = matches!((v["attempt"].as_u64(), v["max_retries"].as_u64()),
+                    (Some(attempt), Some(max)) if max > 0 && attempt <= max);
+                let valid_status = v.get("error_status").is_some_and(|status| status.is_null()
+                    || status.as_u64().is_some_and(|n| (400..600).contains(&n)));
+                if !valid_attempt || !valid_status || !v["retry_delay_ms"].as_f64().is_some_and(|n| n >= 0.0)
+                    || !v["error"].as_str().is_some_and(|s| !s.is_empty()) {
+                    return Err("Malformed Claude retry notice".into());
+                }
+            }
             // Opus reports how many thinking tokens it used; a count, not an action.
             Some("system") if v["subtype"] == "thinking_tokens" => {}
             // Claude's own account view of this request. Overage in use means
@@ -1011,7 +1023,7 @@ mod tests {
     fn account_confirmation_precedes_history_and_transport() {
         tauri::async_runtime::block_on(async {
         let (_tx, cancel) = tokio::sync::oneshot::channel();
-        let error = complete(PathBuf::from("missing-authorization-fixture"), None, String::new(), String::new(), vec![], false, tauri::ipc::Channel::new(|_| Ok(())), cancel, None).await.unwrap_err();
+        let error = complete(PathBuf::from("missing-authorization-fixture"), None, String::new(), crate::commands::assistant::TurnMaterial::untrusted(""), vec![], false, tauri::ipc::Channel::new(|_| Ok(())), cancel, None).await.unwrap_err();
         assert!(error.contains("usage credits are off"), "{error}");
         let error = run_job(Path::new("missing-authorization-fixture"), None, "", String::new(), Duration::from_secs(1)).unwrap_err();
         assert!(error.contains("usage credits are off"), "{error}");
@@ -1159,6 +1171,21 @@ mod tests {
     }
     /// Explicit one-shot acceptance only; never used by production IPC.
     #[test]
+    #[ignore = "Read-only reasoning comparison using existing subscription confirmation and a private supplied prompt"]
+    fn live_brief_context_comparison() {
+        assert_eq!(std::env::var("OLYMPUS_BRIEF_COMPARISON").as_deref(), Ok("existing-confirmation-read-only"));
+        let app_data = PathBuf::from(std::env::var("OLYMPUS_BRIEF_COMPARISON_APP_DATA").expect("existing app data path"));
+        let input = std::fs::read_to_string(std::env::var("OLYMPUS_BRIEF_COMPARISON_INPUT").expect("private prompt path")).unwrap();
+        assert!(input.len() <= 20_000, "comparison input stays bounded");
+        let requested_model = std::env::var("OLYMPUS_BRIEF_COMPARISON_MODEL").ok();
+        let (reply, model) = run_job(&app_data, requested_model.as_deref(), CHAT_SYSTEM, input, Duration::from_secs(90)).expect("Comparison failed; do not retry automatically");
+        let result = serde_json::json!({"model": model, "reply": reply, "diagnostic": "Isolated thinking-partner adapter; not a delivered morning brief"});
+        std::fs::write(std::env::var("OLYMPUS_BRIEF_COMPARISON_OUTPUT").expect("private output path"), serde_json::to_vec_pretty(&result).unwrap()).unwrap();
+        println!("Context comparison completed; private receipt saved with actual model.");
+    }
+
+    /// Explicit one-shot acceptance only; never used by production IPC.
+    #[test]
     #[ignore = "Requires explicit included-plan-only live acceptance authorization"]
     fn live_authorized_claude_text_acceptance() {
         assert_eq!(std::env::var("OLYMPUS_CLAUDE_LIVE_ACCEPTANCE").as_deref(), Ok("2026-10-29-saved-authorization"));
@@ -1173,7 +1200,7 @@ mod tests {
             if done.recv_timeout(Duration::from_secs(45)).is_err() { let _=cancel_send.send(()); }
         });
         let result=super::super::acceptance::with_profile(&isolated.0, || tauri::async_runtime::block_on(complete(
-            isolated.0.clone(),Some(DEFAULT_MODEL),CHAT_SYSTEM.into(),String::new(),
+            isolated.0.clone(),Some(DEFAULT_MODEL),CHAT_SYSTEM.into(),crate::commands::assistant::TurnMaterial::untrusted(""),
             vec![ChatTurn { role:"user".into(),content:"Reply with exactly OLYMPUS_OK and nothing else.".into() }],
             false,channel,cancel,None,
         )));
@@ -1197,7 +1224,7 @@ mod tests {
             let (_send, cancel) = tokio::sync::oneshot::channel();
             let channel =
                 tauri::ipc::Channel::new(|_| panic!("Blocked launch must emit no provider events"));
-            let error = complete(std::env::temp_dir().join("olympus-no-authorization"), None, String::new(), String::new(), vec![], false, channel, cancel, None).await.unwrap_err();
+            let error = complete(std::env::temp_dir().join("olympus-no-authorization"), None, String::new(), crate::commands::assistant::TurnMaterial::untrusted(""), vec![], false, channel, cancel, None).await.unwrap_err();
             assert!(error.contains("usage credits are off"));
         });
     }
@@ -1257,6 +1284,22 @@ mod tests {
             let mut frame = init(); frame["plugins"] = plugins;
             assert!(Protocol::new(MODEL).accept(frame).is_err());
         }
+    }
+    #[test]
+    fn retry_notice_preserves_session_and_requires_verified_completion() {
+        let mut p = Protocol::new(MODEL);
+        p.accept(init()).unwrap();
+        let retry = json!({"type":"system","subtype":"api_retry","session_id":"s","attempt":1,"max_retries":3,"retry_delay_ms":1200,"error_status":503,"error":"server_error"});
+        assert_eq!(p.accept(retry.clone()).unwrap(), None);
+        assert!(!p.terminal && !p.overage_disabled && p.text.is_empty());
+        let mut wrong = retry.clone();
+        wrong["session_id"] = json!("other");
+        assert!(p.accept(wrong).is_err());
+        p.accept(delta("Answer")).unwrap();
+        assert!(p.accept(json!({"type":"result","subtype":"success","session_id":"s","is_error":false,"result":"Answer"})).is_err());
+        p.accept(rate_limit(json!(false), "rejected")).unwrap();
+        p.accept(json!({"type":"result","subtype":"success","session_id":"s","is_error":false,"result":"Answer"})).unwrap();
+        assert!(p.terminal && p.accept(retry).is_err());
     }
     #[test]
     fn initialized_tools_retry_and_excess_output_fail_closed() {

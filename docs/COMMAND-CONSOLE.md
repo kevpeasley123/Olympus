@@ -2,15 +2,34 @@
 
 ## Current layouts
 
+[Explore stars](COMMAND-MISSION-PANTHEON.md#explore-stars) opens the
+selected artifact in Workspace while the conversation stays in view.
+
 Since the flagship (2026-10-07) and the shared console (2026-10-11, `ab0b766`),
 `App.tsx` renders one `ChatPanel` with `companion` in every mode, in one of two
 layouts:
 
 - **Expanded.** Command's default; Command remembers the choice per viewer in
-  `localStorage` (`olympus.commandChatLayout`). A header, then Overview and
-  Conversation tabs. Overview holds the Mission brief and Active missions;
-  Conversation renders the whole stored history with a ↓ Latest reply control.
-  Escape does not step this layout back.
+  `localStorage` (`olympus.commandChatLayout`). Conversation opens first.
+  Overview holds the Mission brief and Active missions, with a count for
+  waiting approvals. A long conversation mounts its latest forty messages.
+  Load earlier adds forty at a time while preserving reading position.
+  The full saved history remains searchable. The composer holds the engine
+  selector. The workspace offers a new chat, recent chats and project shortcuts.
+  Keep in view pins a saved brief item locally until closed or the chat changes.
+  It does not attach the item to an outgoing message.
+  Above 1200 pixels, Wide conversation uses the center and right columns.
+  A pin then sits beside the transcript. Escape returns to the dashboard
+  without remounting the composer. Closing chat history takes precedence.
+  A trip to Projects or a compact panel suspends wide reading and restores
+  it on return during the same session. The 3D canvas stays mounted. Its
+  renderer skips drawing while the scene has no visible area. Command and
+  project panels appear as soon as they mount, without a staggered entrance.
+  While a reply streams, its text replaces the preparing state. Stop is
+  available for a cancellable chat turn, including summary preparation.
+  Local saving and operations with their own control surface omit that button.
+  If the retry cannot save the reply, the original chat offers Copy for the
+  window-only text. The next request excludes that unsaved preview.
 - **Compact.** The three modes described below. Outside Command the compact
   console is hidden behind an "Ask Olympus…" dock; the dock, Ctrl/Cmd+K or
   `olympus:focus-console` opens the expanded panel, and its collapse control

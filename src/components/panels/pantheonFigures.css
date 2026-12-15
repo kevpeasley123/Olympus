@@ -52,3 +52,12 @@
  .command-instrument[data-flagship] .pantheon-figure__label em{display:none}
  .command-instrument[data-flagship] .pantheon-figure__session{top:calc(100% + 25px)}
 }
+.command-instrument[data-flagship] .pantheon-figure:has(.pantheon-figure__session)::after{content:"";position:absolute;left:50%;bottom:-5px;transform:translateX(-50%);width:42px;height:11px;border-radius:50%;background:radial-gradient(ellipse,#ffe6a28c,#ecac4740 48%,transparent 72%);pointer-events:none}
+.command-instrument[data-flagship] .pantheon-figure:has(.pantheon-figure__session) strong{color:#fff1ba;text-shadow:0 0 10px #ffaf55aa}
+.command-instrument[data-flagship] .pantheon-figure__session{justify-items:center;gap:3px;background:#06101de8;width:138px;padding:5px 7px}
+.command-instrument[data-flagship] .pantheon-figure__session span{font-size:11px;max-width:100%;min-width:0}
+.command-instrument[data-flagship] .pantheon-figure__session small{font-size:9px}
+@media(max-height:800px){
+ .command-instrument[data-flagship] .pantheon-figure__session{top:calc(100% + 21px);width:124px;padding:3px 5px}
+ .command-instrument[data-flagship] .pantheon-figure__session span{font-size:10px}
+}

@@ -238,8 +238,7 @@ impl Investigation {
         let receipts=crate::commands::briefing::read(c)?;
         if self.packet.evidence.iter().filter(|e|!e.context_only&&e.kind=="mail").any(|e|receipts.get(&e.id).is_some_and(|r|r.revision==e.revision)){return Err("briefing_source_already_displayed".into());}
         if !self.vault.is_empty(){
-            let preference:Option<String>=c.query_row("SELECT value FROM settings WHERE key='chatMemory.use'",[],|r|r.get(0)).optional().map_err(error)?;
-            if preference.as_deref()==Some("false"){return Err("briefing_native_memory_changed".into());}
+            if !crate::commands::chat_memory::preference(c,"chatMemory.use").map_err(error)?{return Err("briefing_native_memory_changed".into());}
             let reader=self.reader.as_ref().ok_or("briefing_vault_context_unavailable")?;
             for(query,bindings)in &self.vault{crate::commands::briefing_vault_context::revalidate(reader,query,bindings)?;}
         }

@@ -19,5 +19,9 @@ assert.equal(missionTelemetry({...make('a','waiting'),steps:[{state:'failed'}]})
 const t=missionTelemetry({...make('a','running'),steps:[{state:'completed'},{state:'active'},{state:'pending'},{state:'skipped'},{state:'not-run'}]});
 assert.equal(t.progress,1/3);assert.equal(t.progressLabel,'1/3 steps');
 assert.deepEqual(missionOrbit('a'),missionOrbit('a'));assert.notDeepEqual(missionOrbit('a'),missionOrbit('b'));
-assert(missionOrbit('a').period>=180 && missionOrbit('a').period<270);
+for(const id of ["a","b","Research","Waiting"]){
+  let seed=2166136261;
+  for(const c of id)seed=Math.imul(seed^c.charCodeAt(0),16777619)>>>0;
+  assert.equal(missionOrbit(id).period,2*(180+seed%90),"Mission bodies also orbit at half speed");
+}
 console.log('PASS 15 mission lifecycle, telemetry and stable-orbit checks');

@@ -6,14 +6,14 @@ import { realtimeVoice, voicePreview, useVoiceState, type VoiceSnapshot } from "
 import type { OlympusVisualState } from "./services/ambientMotion";
 import { validateVoiceNavigation } from "./services/voiceContract";
 import { operationalStatuses, type OperationalStatus } from "./services/projectCommandBoard";
-import { MotionConfig, motion, useReducedMotion } from "motion/react";
-import type { ReactNode } from "react";
+import { MotionConfig } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BackgroundLayer } from "./components/BackgroundLayer";
 import { AmbientDock } from "./components/panels/AmbientDock";
 import { ChatPanel } from "./components/panels/ChatPanel";
 import { CommandInstrument } from "./components/panels/CommandInstrument";
 import { OlympusArmory } from "./components/panels/OlympusArmory";
+import { CommandWorkspace } from "./components/panels/CommandWorkspace";
 import type { ResearchInspectionTarget } from "./services/commandAgents";
 import { HeaderBar } from "./components/panels/HeaderBar";
 import { LibraryPanel } from "./components/panels/LibraryPanel";
@@ -50,16 +50,17 @@ function App() {
   const setChatLayout=useCallback((layout:"compact"|"expanded")=>{setChatLayoutState(layout);try{window.localStorage.setItem(CHAT_LAYOUT_KEY,layout)}catch{/* not remembered */}},[]);
   const [researchInspection,setResearchInspection]=useState<ResearchInspectionTarget|null>(null);
   const {
-    settings, settingsReady, updateVoicePreferences,
+    settings, settingsReady, updateVoicePreferences, retryStartup,
     tools,
     quickApps,
     projects,
     sessionBoundary,
-    openingBriefing, requestBriefing, briefingPending, previousBriefing, briefingNoUpdate, briefingCompared, cancelBriefing,
+    openingBriefing, requestBriefing, briefingPending, previousBriefing, briefingNoUpdate, briefingCompared, briefingNotice, briefMailWarning, cancelBriefing,
+    briefCanSwitch, otherBriefPending, returnToBrief, dismissBackgroundBrief, useAvailableMail,
     projectNoteWarnings,
     chat,
     chatSession, newChat, openChat, renameChat, deleteChat, syncChatTitle,
-    chatPending, chatProgress, cancelChat,
+    chatPending, chatProgress, cancelChat, replyTarget, dismissReply, unsavedReplies,
     chatError,
     chatModel,
     chatProducing,
@@ -121,6 +122,10 @@ function App() {
   const dense = mode === "project";
   const research = mode === "research";
   const command = mode === "command";
+  const chatControls = isTauriRuntime() ? {
+    session: chatSession, onNew: newChat, onOpen: openChat, onRename: renameChat,
+    onDelete: deleteChat, onTitleSeen: syncChatTitle,
+  } : undefined;
   const activateProjectChat=useCallback(()=>{if(!command){setProjectChatOpen(true);setProjectReplyReady(false);}},[command]);
   const changeProjectChat=useCallback((layout:"compact"|"expanded")=>{
     setProjectChatOpen(layout==="expanded");
@@ -224,11 +229,11 @@ function App() {
       {/* Each region has its own error boundary, so one view failing to render
           never unmounts the header, the console or the write gate. The write
           gate sits outside every boundary. */}
-      <FadeInPanel index={0} className="panel-slot panel-slot-header">
+      <div className="panel-slot panel-slot-header">
         <ErrorBoundary label="Header">
           <HeaderBar mode={mode} onSelectMode={selectMode} projects={projects} projectScan={projectScan} />
         </ErrorBoundary>
-      </FadeInPanel>
+      </div>
 
       <div className="dashboard-body">
         <section className="main-grid">
@@ -237,16 +242,23 @@ function App() {
               each row already carries a title attribute. */}
           <aside className="tools-rail dashboard-column panel-shell surface-chrome">
             <ErrorBoundary label="Tool rail">
-              <FadeInPanel index={1} className="panel-slot panel-slot-tools">
+              <div className="panel-slot panel-slot-tools">
                 <ToolBelt tools={tools} compact />
-              </FadeInPanel>
-              <FadeInPanel index={6} className="panel-slot panel-slot-quickbar">
+              </div>
+              <div className="panel-slot panel-slot-quickbar">
                 <QuickbarPanel apps={quickApps} />
-              </FadeInPanel>
+              </div>
             </ErrorBoundary>
           </aside>
 
           {command&&<ErrorBoundary label="Armory"><OlympusArmory projectNames={projects.filter(p=>p.path).map(p=>p.name)} capabilities={armory.capabilities} missions={armory.missions}
+            workspace={<CommandWorkspace projects={projects.filter(project => project.path)} onProject={enterProject}
+              onAllProjects={() => selectMode("project")} chats={chatControls}
+              disabled={(chatPending && replyTarget?.state !== "writing") || (briefingPending && !briefCanSwitch) || voice.active || voice.connecting || !settingsReady}
+              onConversation={() => {
+                setChatLayout("expanded");
+                requestAnimationFrame(() => window.dispatchEvent(new Event("olympus:focus-console")));
+              }} />}
             error={armory.capabilitiesError} missionsError={armory.missionsError} preview={armory.preview} selectedAgent={commandView.agent}
             onSelectAgent={commandView.selectAgent} onDestination={destination=>selectMode(destination)}
             onInspectResearch={runId=>{setResearchInspection(previous=>({runId,revision:(previous?.revision??0)+1}));setMode("research");}}/></ErrorBoundary>}
@@ -292,15 +304,15 @@ function App() {
               </ErrorBoundary>
               </div>}
             {command ? null : mode === "communications" ? <ErrorBoundary label="Communications view"><Communications onSettings={()=>setPreferencesOpen(true)} /></ErrorBoundary> : research ? (
-              <FadeInPanel index={1} className="panel-slot panel-slot-library-resident">
+              <div className="panel-slot panel-slot-library-resident">
                 <ErrorBoundary label="Research view">
                   <LibraryPanel inspectionTarget={researchInspection}
                     onReturnToCommand={()=>{setResearchInspection(null);setMode("command")}} projects={projects}/>
                 </ErrorBoundary>
-              </FadeInPanel>
+              </div>
             ) : (
               <>
-                <FadeInPanel index={4} className="panel-slot panel-slot-projects">
+                <div className="panel-slot panel-slot-projects">
                   <ErrorBoundary label="Project view">
                     <ProjectsPanel
                       requestedStatus={voiceFilter}
@@ -318,11 +330,11 @@ function App() {
                       projectsRootPath={settings.projectsRootPath}
                     />
                   </ErrorBoundary>
-                </FadeInPanel>
+                </div>
 
               </>
             )}
-            {command && <UsageSummary layout="dock" autoRefresh/>}
+            <UsageSummary layout="dock" autoRefresh active={command}/>
           </section>
 
           {/* The console stays anchored while its transcript aperture opens upward. */}
@@ -331,7 +343,7 @@ function App() {
               <span aria-hidden="true" className="project-chat-dock-symbol">Ω</span><span>Ask Olympus…</span>
               <small role="status">{chatPending?"Working…":voice.active||voice.connecting?"Voice active":chatError?"Needs attention":projectReplyReady?"Reply ready":"Open conversation"}</small><span aria-hidden="true">↗</span>
             </button>}
-            <FadeInPanel index={8} className="panel-slot panel-slot-chat">
+            <div className="panel-slot panel-slot-chat">
               <ErrorBoundary label="Command console">
                 <ChatPanel
                   companion={true}
@@ -344,17 +356,28 @@ function App() {
                   autoSpeak={settings.autoSpeak}
                   onAutoSpeakChange={autoSpeak=>updateVoicePreferences({autoSpeak})}
                   voiceSettingsReady={settingsReady}
+                  retryStartup={retryStartup}
                   messages={chat}
-                  onSendMessage={(text, attachment) => { voicePreview.stop(); void realtimeVoice.sendText(text,isTauriRuntime(),{attachment,scope:mode === "communications" ? "gmail-workspace" : undefined}); }}
+                  onSendMessage={(text, attachment, requestedSkill) => { voicePreview.stop(); void realtimeVoice.sendText(text,isTauriRuntime(),{attachment,requestedSkill,scope:mode === "communications" ? "gmail-workspace" : undefined}); }}
                   pending={chatPending}
+                  replyTarget={replyTarget}
+                  unsavedReplies={unsavedReplies}
+                  dismissReply={dismissReply}
                   error={chatError}
-              progress={chatProgress} onStop={() => void cancelChat()} inspectionProjects={projects.map(project => project.name)}
+                  progress={chatProgress} onStop={cancelChat} inspectionProjects={projects.map(project => project.name)}
                   briefing={openingBriefing}
                   onNewBriefing={command ? requestBriefing : undefined}
                   briefingPending={briefingPending}
+                  briefCanSwitch={briefCanSwitch}
+                  onUseAvailableMail={useAvailableMail}
+                  otherBriefPending={otherBriefPending}
+                  returnToBrief={returnToBrief}
+                  dismissBackgroundBrief={dismissBackgroundBrief}
                   previousBriefing={previousBriefing}
                   briefingNoUpdate={briefingNoUpdate}
                   briefingCompared={briefingCompared}
+                  briefingNotice={briefingNotice}
+                  briefMailWarning={briefMailWarning}
                   onCancelBriefing={cancelBriefing}
                   layout={command ? chatLayout : projectChatOpen ? "expanded" : "compact"}
                   onActivate={activateProjectChat}
@@ -366,10 +389,10 @@ function App() {
                   suggestions={suggestionsFor(armory.capabilities).slice(0, 3)}
                   onOpenMission={openMission}
                   onDismissMission={commandView.dismissMission}
-                  chats={isTauriRuntime()?{session:chatSession,onNew:newChat,onOpen:openChat,onRename:renameChat,onDelete:deleteChat,onTitleSeen:syncChatTitle}:undefined}
+                  chats={chatControls}
                 />
               </ErrorBoundary>
-            </FadeInPanel>
+            </div>
           </section>
         </section>
       </div>
@@ -407,34 +430,5 @@ function instrumentState(voice: VoiceSnapshot, chatError: string | null): Olympu
   return chatError ? "error" : undefined;
 }
 
-function FadeInPanel({
-  index,
-  className,
-  children
-}: {
-  index: number;
-  className?: string;
-  children: ReactNode;
-}) {
-  // MotionConfig already strips the transform from `animate`, but the stagger
-  // delay is not motion — it would still hold each panel invisible in sequence.
-  const reducedMotion = useReducedMotion();
-
-  return (
-    <motion.div
-      className={className}
-      layout
-      initial={{ opacity: 0, y: 4 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={
-        reducedMotion
-          ? { duration: 0 }
-          : { duration: 0.2, delay: index * 0.05, ease: "easeOut" }
-      }
-    >
-      {children}
-    </motion.div>
-  );
-}
 
 export default App;

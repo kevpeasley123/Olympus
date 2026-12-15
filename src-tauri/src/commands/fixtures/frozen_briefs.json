@@ -1,0 +1,36 @@
+[
+  {
+    "id":"choice",
+    "planning":"The workshop should show where first-time users get stuck before we explain our prototype. Six independent attempts are more useful than a big audience. No venue or invitations have been approved.",
+    "earlierBrief":"Yesterday we covered the shipment and the offer of a large auditorium.",
+    "sources":[
+      {"tool":"read_mail_thread","reference":"thread-room","text":"Library, Tuesday 7:20 AM. We can hold the six-seat lab for Thursday morning if you reply by noon today. It is free. Each desk has a computer. We have not made a reservation."},
+      {"tool":"read_vault_note","reference":"Workshop.md","text":"The prototype runs in a browser. Aim to watch people try it cold. We have a possible free demonstration slot for forty people, but the auditorium has only one computer. No invitations sent."},
+      {"tool":"read_mail_thread","reference":"thread-box","text":"Monday. Tracking package WHS-7149001. Paper handouts delivered."},
+      {"tool":"read_vault_note","reference":"Session.md","text":"Monday. Ran fifty tests of the dashboard. A formatting check failed twice before passing. Proposal: change all headings."}
+    ]
+  },
+  {
+    "id":"quiet",
+    "planning":"I want people using the garden guide to recognize when the evidence is too weak to identify a plant. Resist redesigning before we find out what confuses readers.",
+    "earlierBrief":"The weekend update covered all three volunteer reports. Nothing new in the inbox today.",
+    "sources":[
+      {"tool":"read_vault_note","reference":"Garden.md","text":"Three volunteers correctly noticed missing evidence but still picked the only named plant. The guide currently gives a single named suggestion with an uncertainty warning. No follow-up trial has been approved."},
+      {"tool":"read_vault_note","reference":"Reading.md","text":"A small study of bird identification found that showing two plausible options side by side helped participants ask what evidence would distinguish them. It did not test plants, our guide or a single correct layout."},
+      {"tool":"read_mail_thread","reference":"thread-receipt","text":"Monday 5 PM. Payment receipt for routine monthly storage. No changes."},
+      {"tool":"read_vault_note","reference":"Session.md","text":"Added a build script and corrected an internal link. A brainstorming note suggests rewriting the entire guide."}
+    ]
+  },
+  {
+    "id":"correction",
+    "planning":"The aim is to test the microphone outdoors. Do not buy anything else before the first field recording.",
+    "earlierBrief":"Monday morning's brief suggested contacting the courier if the recorder failed to arrive.",
+    "correction":{"on":"2027-02-08","sourceMessageId":"saved-operator-1","text":"The recorder arrived this afternoon. Drop the courier issue. I still need a quiet window to test it."},
+    "sources":[
+      {"tool":"read_mail_thread","reference":"thread-delivery","text":"Monday 8 AM. Delivery delayed, check tracking again later."},
+      {"tool":"read_mail_thread","reference":"thread-studio","text":"Tuesday 7 AM. Crew lead: Road works outside the courtyard are paused Wednesday before 10 AM. The gardeners may still be there. There is no booking requirement."},
+      {"tool":"read_vault_note","reference":"Field.md","text":"First recording should compare wind with and without the existing screen in the same courtyard. No test results yet."},
+      {"tool":"read_mail_thread","reference":"thread-promo","text":"Tuesday. Limited offer: order a replacement recorder today."}
+    ]
+  }
+]

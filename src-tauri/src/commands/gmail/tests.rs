@@ -1,4 +1,21 @@
 use super::auth::Secrets;
+
+#[test]
+fn mail_limit_at_start_is_coarse_and_tied_to_the_sync_deadline() {
+    let now = chrono::DateTime::parse_from_rfc3339("2026-12-01T18:00:00Z").unwrap().to_utc();
+    let mut s = serde_json::json!({"busy":false,"account":{"enabled":true,"status":"connected",
+        "lastSuccess":"2026-12-01T17:55:00Z","nextSync":"2026-12-01T18:01:00Z"}});
+    assert_eq!(mail_limit_at(&s,now),None);
+    s["account"]["nextSync"]=Value::Null;
+    assert_eq!(mail_limit_at(&s,now),Some("behind"));
+    s["account"]["lastSuccess"]=Value::Null;
+    assert_eq!(mail_limit_at(&s,now),Some("unknown"));
+    s["account"]["lastError"]=json!("private error detail");
+    assert_eq!(mail_limit_at(&s,now),Some("failed"));
+    s["busy"]=json!(true);
+    assert_eq!(mail_limit_at(&s,now),Some("busy"));
+    assert_eq!(mail_limit_at(&json!({"busy":false,"account":null}),now),None);
+}
 use super::*;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use std::{
@@ -11,6 +28,36 @@ fn db() -> Connection {
         .unwrap();
     store::connect(&c, "fixture-account", "operator@example.invalid", 90).unwrap();
     c
+}
+#[test]
+fn brief_status_only_exposes_connection_timing_and_state() {
+    let c = db();
+    let status = brief_status(&c, true, true).unwrap();
+    assert_eq!(status["initialSyncPending"], false);
+    assert_eq!(status["busy"], true);
+    let account = status["account"].as_object().unwrap();
+    assert_eq!(account.len(), 5);
+    for key in ["status", "enabled", "lastError", "lastSuccess", "nextSync"] {
+        assert!(account.contains_key(key));
+    }
+    assert!(!status.to_string().contains("fixture-account"));
+    assert!(!status.to_string().contains("operator@example.invalid"));
+    c.execute("DELETE FROM gmail_accounts", []).unwrap();
+    assert!(brief_status(&c, false, true).unwrap()["account"].is_null());
+    assert_eq!(brief_status(&c, false, true).unwrap()["initialSyncPending"], false);
+}
+#[test]
+fn an_initial_check_is_pending_only_for_a_due_account() {
+    let c = db();
+    c.execute("UPDATE gmail_accounts SET status='connected',next_sync=NULL", []).unwrap();
+    assert_eq!(brief_status(&c, false, true).unwrap()["initialSyncPending"], true);
+    assert_eq!(brief_status(&c, false, false).unwrap()["initialSyncPending"], false);
+    c.execute("UPDATE gmail_accounts SET next_sync='2099-01-01T00:00:00Z'", []).unwrap();
+    assert_eq!(brief_status(&c, false, true).unwrap()["initialSyncPending"], false);
+    c.execute("UPDATE gmail_accounts SET next_sync=NULL,status='authentication_required', last_error='gmail_grant_rejected'", []).unwrap();
+    assert_eq!(brief_status(&c, false, true).unwrap()["initialSyncPending"], false);
+    c.execute("UPDATE gmail_accounts SET enabled=0,status='disconnected'", []).unwrap();
+    assert_eq!(brief_status(&c, false, true).unwrap()["initialSyncPending"], false);
 }
 fn message(id: &str, thread: &str, text: &str) -> Value {
     json!({"id":id,"threadId":thread,"historyId":"100","internalDate":chrono::Utc::now().timestamp_millis().to_string(),"labelIds":["INBOX","IMPORTANT"],"payload":{"mimeType":"text/plain","headers":[{"name":"From","value":"Brandon <brandon@example.invalid>"},{"name":"To","value":"operator@example.invalid"},{"name":"Subject","value":"Atlas closing documents"},{"name":"Message-ID","value":"<fixture@example.invalid>"}],"body":{"data":URL_SAFE_NO_PAD.encode(text)}}})

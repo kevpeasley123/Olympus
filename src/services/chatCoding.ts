@@ -60,46 +60,73 @@ export function describeChecks(run: Pick<DelegationRun, "projectName" | "changed
   return { text: `Hephaestus finished in ${run.projectName}, ${files}. ${results}.${failed ? "" : " Review it in the Project tab; nothing is pushed or merged."}`, failed };
 }
 
-let pending: Pending | null = null;
-export const codingPending = () => pending !== null;
-/** Test seam. */
-export const resetCoding = () => { pending = null; };
+type Reply = Pick<import("../types").ConversationMessage, "id" | "role" | "content">;
+type Say = (text: string) => Promise<Reply>;
+interface Slot { chatId: string; next?: Pending; offer?: Reply; description?: string }
+const slots = new Map<string, Slot>();
+const active = (slot: Slot) => slots.get(slot.chatId) === slot;
+export const codingPending = (chatId: string) => !!slots.get(chatId)?.offer;
+export function forgetCoding(chatId: string) {
+  const proposal = slots.get(chatId)?.next?.proposal;
+  slots.delete(chatId);
+  if (proposal) void cancelDelegationProposal(proposal.id).catch(() => undefined);
+}
 
 const lapsed = (proposal: ApprovalProposal) => Date.now() / 1000 >= proposal.expiresAt - 5;
 const prepare = (stage: Stage, request: CodingRequest, runId: string | null) =>
   stage === "plan" || !runId ? prepareDelegationRun(request.projectId, request.task, defaultCriteria(request.task)) : prepareDelegationResume(runId);
 
-/** Prepares the first proposal and says what approving it starts. */
-export async function proposeCoding(request: CodingRequest): Promise<string> {
-  if (pending) await cancelDelegationProposal(pending.proposal.id).catch(() => undefined);
-  pending = null;
-  const proposal = await prepare("plan", request, null);
-  pending = { stage: "plan", proposal, request, runId: null };
-  return describeProposal("plan", request, null);
+async function offer(slot: Slot, say: Say, text: string) {
+  slot.offer = undefined;
+  slot.description ??= text;
+  try {
+    const message = await say(text);
+    if (active(slot)) slot.offer = message;
+    return message;
+  } catch (error) {
+    if (active(slot)) forgetCoding(slot.chatId);
+    throw error;
+  }
+}
+
+export async function proposeCoding(chatId: string, request: CodingRequest, say: Say) {
+  if (slots.has(chatId) && !codingPending(chatId)) return say("Hephaestus is already working in this chat. Check the Project tab for progress.");
+  forgetCoding(chatId);
+  const slot: Slot = {chatId};
+  slots.set(chatId, slot);
+  try {
+    const proposal = await prepare("plan", request, null);
+    slot.next = { stage: "plan", proposal, request, runId: null };
+    return await offer(slot, say, describeProposal("plan", request, null));
+  } catch (error) {
+    if (active(slot)) forgetCoding(chatId);
+    throw error;
+  }
 }
 
 const POLL_MS = 5_000, WATCH_MS = 60 * 60_000;
 const ACTIVE = new Set(["approved", "preparing", "planning", "editing", "testing", "reviewing"]);
 
 /** Follows one launch to where it stops, then says what happened and what, if anything, waits on Kevin. */
-async function follow(runId: string, request: CodingRequest, wait = (ms: number) => new Promise<void>(resolve => window.setTimeout(resolve, ms))): Promise<string> {
+async function follow(slot: Slot, runId: string, request: CodingRequest, wait = (ms: number) => new Promise<void>(resolve => window.setTimeout(resolve, ms))): Promise<string> {
   for (let waited = 0; waited < WATCH_MS; waited += POLL_MS) {
     await wait(POLL_MS);
+    if (!active(slot)) return "";
     const run = (await listDelegationRuns().catch(() => [])).find(r => r.id === runId);
     if (!run || ACTIVE.has(run.phase)) continue;
     if (run.phase === "waiting") {
       const proposal = await prepareDelegationResume(runId);
-      pending = { stage: "build", proposal, request, runId };
+      slot.next = { stage: "build", proposal, request, runId };
       return describeProposal("build", request, run.checkpoint ?? run.milestone);
     }
-    if (run.phase === "awaiting_review") return verify(run, request);
+    if (run.phase === "awaiting_review") return verify(slot, run, request);
     return `Hephaestus stopped in ${run.projectName}: ${run.error ?? run.milestone}. His work is kept; the Project tab has it.`;
   }
   return `Hephaestus is still working in ${request.projectName} after an hour. The Project tab shows where he is.`;
 }
 
 /** The verifier: every check this project supports, run by Olympus, not on request. */
-async function verify(run: DelegationRun, request: CodingRequest): Promise<string> {
+async function verify(slot: Slot, run: DelegationRun, request: CodingRequest): Promise<string> {
   const review = await fetchDelegationReview(run.id);
   const names = Object.fromEntries(review.availableChecks.map(c => [c.id, c.label]));
   const checks: CheckEvidence[] = [];
@@ -111,31 +138,48 @@ async function verify(run: DelegationRun, request: CodingRequest): Promise<strin
   // The backend allows one revision per run; a second failure lands here and is only reported.
   try {
     const proposal = await prepareDelegationResume(run.id);
-    pending = { stage: "revise", proposal, request, runId: run.id };
+    slot.next = { stage: "revise", proposal, request, runId: run.id };
     return describeProposal("revise", request, outcome.text);
   } catch { return `${outcome.text} He has already been sent back once, so this one is yours to review in the Project tab.`; }
 }
 
 /**
- * Kevin's "approve" or "cancel" for the proposal that is waiting. Returns the
- * immediate reply; `later` delivers what the run came to, whenever it stops.
+ * A short voice or chat approval applies only to the offer immediately above it.
+ * Consume the offer before any await. A late continuation cannot replace a newer chat.
  */
-export async function answerCoding(answer: "approve" | "cancel", later: (text: string) => void): Promise<string> {
-  const current = pending;
-  if (!current) return "Nothing is waiting for your approval.";
+export async function answerCoding(chatId: string, answer: "approve" | "cancel", previous: Reply | undefined, say: Say) {
+  const slot = slots.get(chatId);
+  if (!slot?.next || !slot.offer) return say("Nothing is waiting for your approval here.");
+  const current = slot.next;
+  const prompt = slot.offer;
+  slot.offer = undefined;
   if (answer === "cancel") {
-    pending = null;
-    await cancelDelegationProposal(current.proposal.id).catch(() => undefined);
-    return current.runId ? "Cancelled. Nothing more will run; what he has done so far is kept in the Project tab." : "Cancelled. Nothing was started.";
+    forgetCoding(chatId);
+    return say(current.runId ? "Cancelled. His work is kept in the Project tab." : "Cancelled. Nothing was started.");
   }
-  if (lapsed(current.proposal)) {
-    current.proposal = await prepare(current.stage, current.request, current.runId);
-    return 'That approval had lapsed, so I prepared it again. Say "approve" once more.';
+  if (previous?.role !== "assistant" || prompt.id !== previous.id || prompt.content !== previous.content) {
+    return offer(slot, say, "I haven't started anything new. " + slot.description);
   }
-  pending = null;
-  const run = current.stage === "plan" ? await startDelegationRun(current.proposal.id) : await resumeDelegationRun(current.proposal.id);
-  void follow(run.id, current.request).catch(error => `I lost track of Hephaestus: ${error instanceof Error ? error.message : String(error)}. The Project tab has the run.`).then(later);
-  return current.stage === "plan" ? `Approved. Hephaestus is planning in ${current.request.projectName}. I will tell you when the plan is ready.`
+  try {
+    if (lapsed(current.proposal)) {
+      current.proposal = await prepare(current.stage, current.request, current.runId);
+      return await offer(slot, say, "The earlier approval expired. " + slot.description);
+    }
+    slot.next = undefined;
+    slot.description = undefined;
+    const run = current.stage === "plan" ? await startDelegationRun(current.proposal.id) : await resumeDelegationRun(current.proposal.id);
+    void follow(slot, run.id, current.request)
+      .catch(error => `I lost track of Hephaestus: ${error instanceof Error ? error.message : String(error)}. The Project tab has the run.`)
+      .then(async text => {
+        if (!active(slot)) return;
+        if (slot.next) await offer(slot, say, text);
+        else { slots.delete(chatId); await say(text); }
+      }).catch(() => console.warn("[Olympus] Could not save coding update."));
+    return say(current.stage === "plan" ? `Approved. Hephaestus is planning in ${current.request.projectName}. I will tell you when the plan is ready.`
     : current.stage === "build" ? "Approved. He is building it. I will run the checks when he stops and tell you what they show."
-    : "Approved. He is fixing the failed check. This is his one revision.";
+    : "Approved. He is fixing the failed check. This is his one revision.");
+  } catch (error) {
+    if (active(slot)) forgetCoding(chatId);
+    throw error;
+  }
 }

@@ -29,6 +29,10 @@ meeting, appointment, amount, sender, recipient, request or status ("the ... is/
 A discourse prefix alone, a request, question or conditional does not apply. This is
 a conservative local recognizer, not qualified general semantic interpretation.
 Other phrasing follows normal assistant routing.
+Tentative language such as “probably Friday”, a condition such as “unless
+the office closes”, and a correction combined with a request stay in chat.
+This only governs the direct local email edit. Normal chat and its memory
+settings still apply to conversational replies.
 No model is called for a recognized correction, and no extra controls appear.
 
 A mixed or multiple-item brief asks a conversational clarification first. Duplicate
@@ -39,6 +43,30 @@ preceding app context can apply. Attached-source turns, temporary chats and disa
 Learn/Use memory do not apply this path. Saved words, message IDs, feedback and an
 idempotent turn receipt are retained atomically. A failed save cannot claim success.
 Handled is an operator report about an email, not project-task completion.
+
+### Corrections after the Olympians opening brief
+
+For newly issued briefs, a local correction is available when the original
+chat saved the exact completed brief and it cites one distinct, verified,
+unpaged email thread matching the complete current account view. The brief
+can include project items too. This uses the original read and a local digest
+of the output, source version and learning revision. A preview alone, an
+experiment, several different cited threads or a renderer-provided target
+cannot qualify. Learning and Use memory must both be enabled.
+
+Say “I handled that” or “Actually, the deadline is Friday, not Thursday”
+immediately after the saved brief. Olympus asks whether you mean the one
+cited email. Confirm with “Yes” or decline with “No”. The confirmation
+does not quote a subject or mail body. Before applying it, Olympus checks
+the saved question, original statement, brief, account, thread contents and
+learning revision again. An intervening message breaks the sequence even
+when it was imported with an older date. An edit invalidates the pending change. Replaying
+the same confirmation cannot apply a second edit. A confirmed correction
+can appear on a current attention suggestion when the next brief checks
+recent activity. That suggestion still requires an original thread read.
+Handling clears the current recommendation locally. Neither action changes
+Gmail or marks project work complete. Other workflows keep their existing
+confirmation rules.
 
 Internal undo/forget operations remain available to existing callers with their
 safeguards, without a console management workflow. The broader automatic memory
@@ -76,7 +104,7 @@ This computer (2026-10-11): approximately 32 GB RAM, RTX 4070 SUPER with 12 GB V
 
 ## Gmail quota repair
 
-Google's May 2026 quotas charge 20 units per messages.get, with 6,000 units per minute per user per project. Runtime 403 metadata confirmed totalQueryCostPerMinutePerUser=6000. The old 100 ms pacing could use 12,000 units per minute. Shared 250 ms pacing budgets 4,800 units per minute, leaving 20% headroom. 2,000 reads require 500 seconds of base pacing. A rate-limit response imposes a shared 60-second cooldown and doubles spacing up to one second; workers claim slots only at send time. The import ceiling is 30 minutes to allow bounded recovery. Regression checks base quota headroom and pacing. Logging includes only route categories, allowlisted errors and quota metadata, never tokens or message content. https://developers.google.com/workspace/gmail/api/reference/quota
+Google charges 60 units for messages.get with format=full/raw (20 for metadata/minimal), with 6,000 units per minute per user per project. Runtime 403 metadata confirmed totalQueryCostPerMinutePerUser=6000. The former 250 ms spacing incorrectly used the metadata cost and could consume 14,400 units per minute for full bodies. Shared 750 ms pacing budgets 4,800 units per minute, leaving 20% headroom. 2,000 reads require 1,500 seconds of base pacing. A rate-limit response imposes a shared 60-second cooldown and doubles spacing up to one second; workers claim slots only at send time. The import ceiling is 30 minutes to allow bounded recovery. Regression checks full-body quota headroom and pacing. Logging includes only route categories, allowlisted errors and quota metadata, never tokens or message content. [Google quota reference](https://developers.google.com/workspace/gmail/api/guides/quotas).
 
 Only one native app should use a given operational database at once. Installed and development apps were both running during diagnosis; installed app was closed. This change does not introduce cross-process locking. Cache commits remain atomic; large imports or other activity may still require retries.
 

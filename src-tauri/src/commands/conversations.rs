@@ -170,9 +170,10 @@ pub const HAS_OPERATOR_TURN: &str = "EXISTS (SELECT 1 FROM conversation_messages
 pub fn list(connection: &Connection, limit: u32) -> Result<Vec<ConversationSummary>, String> {
     connection
         .prepare(&format!(
-            "SELECT c.id, c.title, c.summary, c.created_at, c.updated_at, count(m.id), c.legacy, c.vault_path \
-             FROM conversations c JOIN conversation_messages m ON m.conversation_id = c.id \
-             WHERE {HAS_OPERATOR_TURN} GROUP BY c.id ORDER BY c.updated_at DESC, c.id DESC LIMIT ?1"
+            "SELECT c.id, c.title, c.summary, c.created_at, c.updated_at, \
+                    (SELECT count(*) FROM conversation_messages m WHERE m.conversation_id=c.id), \
+                    c.legacy, c.vault_path FROM conversations c \
+             WHERE {HAS_OPERATOR_TURN} ORDER BY c.updated_at DESC, c.id DESC LIMIT ?1"
         ))
         .map_err(|e| e.to_string())?
         .query_map([limit], |r| {

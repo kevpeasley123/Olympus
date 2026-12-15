@@ -265,7 +265,33 @@ fn skills(connection: &Connection) -> Vec<Value> {
         "effects":"Approved isolated-worktree changes only; no commit, push, merge, deployment or automatic memory writes",
         "allowedTools":["claude-code","git"],"usedBy":["coding-delegate"],"workflows":["Project delegation"],
         "usage":Value::Null,"usageUnit":null}));
-    if let Ok(custom)=super::resource_intake::read_skills(connection){for s in custom{skills.push(json!({"id":s.id,"version":1,"kind":"skill","name":s.name,"domain":"research","purpose":"User-authored resource analysis instructions","instructions":s.instructions,"inputs":"An explicitly selected resource","output":"Reusable analysis guidance","effects":"Instructions only; no execution or tool authority","allowedTools":[],"usedBy":["olympus"],"workflows":["Resource review"],"usage":null,"usageUnit":null}));}}
+    if let Ok(custom) = super::resource_intake::summaries(connection) {
+        for s in custom {
+            let program = s.profile.as_ref().is_some_and(|p|p.kind==super::armory_recall::Kind::Program);
+            let format = match s.profile.as_ref().and_then(|p|p.output) {
+                Some(super::armory_recall::Output::Scene) => Some("3D explainer · WebM"),
+                Some(super::armory_recall::Output::Table) => Some("Data table · CSV"),
+                None => None,
+            };
+            let purpose = if let Some(p) = &s.profile {
+                let kind = if program { "Program reference · not connected" } else { format.unwrap_or("Saved instructions") };
+                let status = if p.enabled { "Suggest in chat" } else { "Suggestions paused" };
+                format!("{kind} · {status}")
+            } else { "User-authored resource analysis instructions".into() };
+            skills.push(json!({
+                "id":s.id,"version":s.revision,"kind":"skill","name":s.name,"domain":"research",
+                "purpose": purpose, "saved":true,
+                "savedKind": if program {"program"}else{"guidance"},
+                "suggestionsEnabled":s.profile.as_ref().map(|p|p.enabled),
+                "inputs":if s.profile.is_some() {"Your example tasks"}else{"An explicitly selected resource"},
+                "output":if program {"Planning notes only"}else{format.unwrap_or("Reusable analysis guidance")},
+                "effects":"Instructions only; no execution or tool authority",
+                "allowedTools":[],"usedBy":["olympus"],
+                "workflows":if program {vec!["Planning"]}else{vec!["Resource review"]},
+                "usage":null,"usageUnit":null
+            }));
+        }
+    }
     skills
 }
 
@@ -546,6 +572,28 @@ mod tests {
     }
     fn ids(list: &Value) -> Vec<String> {
         list.as_array().unwrap().iter().map(|item| item["id"].as_str().unwrap().to_string()).collect()
+    }
+
+    #[test]
+    fn armory_poll_omits_private_documents_and_source_notes() {
+        let c=db();
+        let body = "Private body ".repeat(9500);
+        c.execute("INSERT INTO resource_skills(id,name,instructions,created_at) VALUES('resource-skill-demo','Scene Smith',?1,'now')", [&body]).unwrap();
+        c.execute("INSERT INTO armory_recall(skill_id,profile) VALUES('resource-skill-demo',?1)",[serde_json::json!({
+            "kind":"program","examples":"Private example","source":"Private path","enabled":true
+        }).to_string()]).unwrap();
+        let wire=serde_json::to_string(&skills(&c)).unwrap();
+        assert!(wire.contains("Scene Smith"));
+        assert!(!wire.contains("Private"));
+        assert!(wire.contains("not connected"));
+        assert!(wire.contains("\"savedKind\":\"program\""));
+        assert!(wire.contains("\"suggestionsEnabled\":true"));
+        c.execute("UPDATE armory_recall SET profile=json_set(profile,'$.kind','guidance','$.output','scene','$.enabled',json('false'))",[]).unwrap();
+        let changed=serde_json::to_string(&skills(&c)).unwrap();
+        assert!(changed.contains("WebM"));
+        assert!(changed.contains("\"suggestionsEnabled\":false"));
+        assert!(!changed.contains("Private"));
+        assert_eq!(super::super::resource_intake::one_skill(&c,"resource-skill-demo").unwrap().instructions,body);
     }
 
     #[test]

@@ -13,6 +13,7 @@ export function SkillRunResult({ run }: { run: SkillRun }) {
     {output.items.length > 0 && <ul>{output.items.map((item, index) => <li key={index}>
       <strong>{item.headline}</strong>{item.actionNeeded && <em> needs you</em>}
       <span>{item.why}</span>
+      {item.recommendation && <span>{item.recommendation}</span>}
       <small>{cite(item.sources)}</small>
     </li>)}</ul>}
     <small>{output.coverage}</small>

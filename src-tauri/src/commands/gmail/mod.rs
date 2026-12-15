@@ -99,6 +99,7 @@ pub trait Api {
 }
 #[derive(Default)]
 pub struct Runtime {
+    initial_check_finished: AtomicBool,
     busy: AtomicBool,
     cancel: AtomicBool,
     commit: Mutex<()>,
@@ -163,6 +164,67 @@ fn receipt_item(body: &str) -> Option<&str> {
     }
     None
 }
+// Opening the dashboard only needs to know whether to wait and whether to
+// disclose incomplete coverage. Avoid querying candidates, messages, keys,
+// account addresses or provider readiness on each polling tick.
+fn brief_status(c: &Connection, busy: bool, awaiting_first_check: bool) -> Result<Value, String> {
+    use rusqlite::OptionalExtension;
+    let account = c.query_row(
+        "SELECT enabled,status,last_success,last_error,next_sync FROM gmail_accounts
+         ORDER BY enabled DESC,connected_at DESC LIMIT 1", [], |row| {
+            Ok(json!({
+                "enabled":row.get::<_,bool>(0)?,
+                "status":row.get::<_,String>(1)?,
+                "lastSuccess":row.get::<_,Option<String>>(2)?,
+                "lastError":row.get::<_,Option<String>>(3)?,
+                "nextSync":row.get::<_,Option<String>>(4)?,
+            }))
+        }
+    ).optional().map_err(|_| "gmail_database_read_failed")?;
+    // The existing scheduler starts after the UI. A fast opening should not
+    // interpret that short window as evidence of fresh mail.
+    let due = awaiting_first_check && !busy && account.as_ref().is_some_and(|a|
+        health::sync_due(a["enabled"].as_bool().unwrap_or(false), a["status"].as_str().unwrap_or(""),
+            a["lastError"].as_str(), a["nextSync"].as_str(), chrono::Utc::now()));
+    Ok(json!({"busy":busy,"account":account,"initialSyncPending":due}))
+}
+
+/// Only a coarse limitation may follow the saved brief. Do not retain account
+/// identifiers, transport errors or OAuth details in the delivery receipt.
+pub(super) fn brief_mail_limit(c: &Connection, runtime: &Runtime) -> Option<&'static str> {
+    let status = brief_status(c, runtime.busy.load(Ordering::SeqCst), false);
+    match status {
+        Ok(snapshot) => mail_limit_at(&snapshot, chrono::Utc::now()),
+        Err(_) => Some("unknown"),
+    }
+}
+
+fn mail_limit_at(snapshot: &Value, now: chrono::DateTime<chrono::Utc>) -> Option<&'static str> {
+    let a = &snapshot["account"];
+    if snapshot["busy"] == true { return Some("busy"); }
+    if a["enabled"] != true { return None; }
+    if a["status"] == "syncing" { return Some("busy"); }
+    if a["status"] == "authentication_required" || a["status"] == "sync_error" || a["lastError"].is_string() {
+        return Some("failed");
+    }
+    let parse = |value: &Value| value.as_str().and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok());
+    let Some(last) = parse(&a["lastSuccess"]) else { return Some("unknown") };
+    if last > now { return Some("unknown"); }
+    let next = parse(&a["nextSync"]).unwrap_or(last + chrono::Duration::minutes(5));
+    (next <= now).then_some("behind")
+}
+
+#[tauri::command]
+pub async fn gmail_brief_status(app: tauri::AppHandle) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = app.state::<Db>();
+        let c = db.0.lock().map_err(|_| "gmail_database_unavailable")?;
+        let runtime = app.state::<Runtime>();
+        let awaiting = !super::acceptance::active() && !runtime.initial_check_finished.load(Ordering::SeqCst);
+        brief_status(&c, runtime.busy.load(Ordering::SeqCst), awaiting)
+    }).await.map_err(|_| "gmail_worker_failed")?
+}
+
 #[tauri::command]
 pub async fn gmail_status(app: tauri::AppHandle, include_brief: Option<bool>) -> Result<Status, String> {
     tauri::async_runtime::spawn_blocking(move || status(&app, include_brief.unwrap_or(false)))
@@ -222,6 +284,10 @@ fn status(app: &tauri::AppHandle, include_brief: bool) -> Result<Status, String>
 fn sync_inner(app: &tauri::AppHandle, runtime: &Runtime) -> Result<(), String> {
     super::acceptance::refuse_gmail()?;
     let db = app.state::<Db>();
+    sync_connected(&db, runtime, config_path(app)?)
+}
+
+fn sync_connected(db: &Db, runtime: &Runtime, config: std::path::PathBuf) -> Result<(), String> {
     let (account, cached) = {
         let c = db.0.lock().map_err(|_| "gmail_database_unavailable")?;
         let a = store::account(&c)?
@@ -238,7 +304,7 @@ fn sync_inner(app: &tauri::AppHandle, runtime: &Runtime) -> Result<(), String> {
     }
     let result = (|| -> Result<sync::Batch, ApiError> {
         let cfg =
-            auth::config(&config_path(app).map_err(ApiError::Other)?).map_err(ApiError::Other)?;
+            auth::config(&config).map_err(ApiError::Other)?;
         let mut api =
             auth::GmailHttp::new(account.id.clone(), cfg, runtime).map_err(ApiError::Other)?;
         let batch = sync::collect(&mut api, &account, &cached)?;
@@ -296,6 +362,20 @@ fn sync_inner(app: &tauri::AppHandle, runtime: &Runtime) -> Result<(), String> {
         }
     }
 }
+#[cfg(test)]
+#[test]
+#[ignore = "explicit live operator request only, updates the local Gmail cache"]
+fn refresh_for_requested_brief() {
+    assert_eq!(std::env::var("OLYMPUS_LIVE_BRIEF").as_deref(), Ok("refresh"));
+    super::acceptance::refuse_gmail().unwrap();
+    let root = std::path::PathBuf::from(std::env::var_os("APPDATA").unwrap()).join("com.projectolympus.commandstation");
+    let c = Connection::open_with_flags(root.join("olympus.sqlite"), rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE).unwrap();
+    let db = Db(Mutex::new(c));
+    let runtime = Runtime::default();
+    let _op = runtime.begin().unwrap();
+    sync_connected(&db, &runtime, root.join("gmail-oauth-client.json")).unwrap();
+}
+
 #[tauri::command]
 pub async fn gmail_sync(app: tauri::AppHandle) -> Result<(), String> {
     super::acceptance::refuse_gmail()?;
@@ -431,6 +511,7 @@ pub fn start_cadence(app: tauri::AppHandle) {
             if enabled {
                 let _ = gmail_sync(app.clone()).await;
             }
+            app.state::<Runtime>().initial_check_finished.store(true, Ordering::SeqCst);
             tokio::time::sleep(Duration::from_secs(300)).await;
         }
     });

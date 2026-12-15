@@ -1,1 +1,178 @@
 .resource-intake{margin-top:22px}.resource-intake__actions{display:grid;gap:8px}.resource-intake button{display:flex;align-items:center;gap:8px;text-align:left;color:#c5d2dc;background:#10212d70;border:1px solid #728da433;border-radius:4px;padding:9px 10px;font-size:11px;cursor:pointer}.resource-intake p{font-size:11px;color:#a8c1ca}.resource-recent{margin-top:20px}.resource-recent>span{font:9px var(--font-mono);text-transform:uppercase;color:#899eae}.resource-recent button{background:none;border:0;padding:8px 0;max-width:100%;overflow-wrap:anywhere}.resource-dialog{width:min(740px,calc(100vw - 40px));max-width:740px}.resource-form{display:grid;gap:16px;max-height:72vh;overflow:auto;padding:4px}.resource-form label{display:grid;gap:7px;font-size:12px;color:#bdcbd6}.resource-form input,.resource-form textarea,.resource-form select{width:100%;box-sizing:border-box;background:#07121b;color:#d3dce4;border:1px solid #637d9355;border-radius:4px;padding:10px;font:12px/1.6 var(--font-sans)}.resource-form button{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid #849aa455;border-radius:4px;padding:9px 13px;background:#142633;color:#d4c3a3;cursor:pointer}.resource-form button:disabled{opacity:.45;cursor:default}.resource-form__toolbar,.resource-form footer{display:flex;align-items:center;gap:14px;justify-content:space-between}.resource-form small,.resource-notice{font-size:11px;color:#93a8b8}.resource-error{color:#f0a591}.resource-outline{border-top:1px solid #69859b40;padding-top:12px}.resource-outline h3{font-size:15px}.resource-outline p{color:#91a8b7;font-size:11px}.resource-outline blockquote{margin:12px 0;padding:4px 14px;border-left:2px solid #a5b5bb55;font-size:12px;line-height:1.7;color:#bcc9d3}.resource-guidance,.resource-form pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.7 var(--font-sans)}
+
+/* Inherit the Command palette. Radio controls keep native arrow-key behavior. */
+.armory-entry-kind{display:flex;gap:8px;flex-wrap:wrap;border:0;padding:0;margin:0;min-width:0}
+.armory-entry-kind legend{font:12px var(--font-sans);color:#bdcbd6;margin-bottom:9px}
+.resource-form .armory-entry-kind label{position:relative;display:block;cursor:pointer}
+.resource-form .armory-entry-kind input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.armory-entry-kind span{display:block;padding:8px 14px;background:#0d1c28;border:1px solid #738a9c55;border-radius:20px;color:#aec1d1}
+.armory-entry-kind input:checked+span{border-color:#bb9b67a8;color:#edd7ad;background:#46372566}
+.armory-entry-kind input:focus-visible+span,.armory-edit:focus-visible{outline:2px solid #badaf8;outline-offset:3px}
+@media(prefers-reduced-motion:no-preference){
+ .armory-entry-kind span{transition:background-color .2s,color .2s,transform .32s cubic-bezier(.34,1.56,.64,1)}
+ .armory-entry-kind input:checked+span{transform:scale(1.02)}
+}
+.resource-form{grid-template-columns:minmax(0,1fr);padding:6px 10px 8px 6px;overscroll-behavior:contain}
+.resource-form>*,.armory-saved-entry{min-width:0;overflow-wrap:anywhere}
+.resource-form textarea{resize:vertical}
+.resource-form p,.resource-form h3{margin:0}
+.resource-form small,.resource-notice{line-height:1.55;color:#a6bac9}
+.resource-form footer{flex-wrap:wrap}
+.resource-form footer button:last-child,.resource-offer>button,.armory-edit{border-color:#bfa16f88;color:#f2d6a8;background:#3b302366}
+.resource-form button:hover:enabled,.armory-edit:hover{border-color:#d5b885;color:#ffe4bc}
+.armory-edit+.armory-edit{margin-left:8px}
+.armory-turn-pick{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;padding:3px 6px 3px 10px;color:#ebd0a1;background:#302a23;border:1px solid #b6925e70;border-radius:7px;font-size:12px}
+.armory-turn-pick span{white-space:nowrap}
+.armory-turn-pick strong{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#f9f1e3}
+.armory-turn-pick button{display:grid;place-items:center;cursor:pointer;width:26px;height:26px;border:0;background:none;color:inherit}
+.armory-edit{border:1px solid #bfa16f88;border-radius:5px;padding:8px 12px;cursor:pointer;font-size:12px}
+.armory-saved-entry .resource-form{padding:10px 4px;max-height:none;overflow:visible}
+.armory-saved-entry .resource-form label{align-content:start}
+.armory-saved-entry .resource-form footer{flex-wrap:wrap;justify-content:flex-end;gap:8px}
+.armory-saved-entry .resource-form footer label{margin-right:auto}
+.armory-saved-entry .resource-form footer button:last-child{background:#392f22;color:#f3d9b1}
+@media(min-width:830px){
+ .armory-saved-entry .resource-form{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 22px}
+ .armory-saved-entry :is(footer,[role=alert]),.armory-saved-entry .resource-form:not(:has(.armory-output)) .armory-source{grid-column:1/-1}
+ .armory-item-detail:has(.armory-saved-entry .resource-form) h3{margin:8px 0}
+ .armory-saved-entry .resource-form label{gap:5px}
+ .armory-saved-entry .resource-form :is(input,select,textarea){padding:8px 10px;line-height:1.5}
+}
+.armory-find-shortcut,.skill-finder button,.skill-finder select,.skill-finder label{
+  color:#c7d4dc;background:#10202c;border:1px solid #819eb242;border-radius:5px;
+  display:flex;align-items:center;gap:8px;font:12px var(--font-sans);padding:9px 12px;min-width:0
+}
+.armory-find-shortcut,.skill-finder button,.skill-finder select{cursor:pointer}
+.armory-find-shortcut{width:100%;justify-content:center;margin:12px 0 4px}
+.armory-find-shortcut:hover,.skill-finder button:enabled:hover{border-color:#c3ab77;color:#e6d2a9}
+.skill-finder{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:9px;margin:0 0 18px}
+.armory-dialog:has(.skill-finder){height:min(820px,calc(100vh - 80px))}
+.armory-dialog:has(.skill-finder) .armory-dialog-body{flex:1;scrollbar-gutter:stable}
+.armory-dialog .skill-finder :is(label,select,button){height:40px;box-sizing:border-box}
+.armory-dialog .skill-finder input[type=search]{box-sizing:border-box;height:32px;padding:2px;line-height:1.35}
+.skill-finder label{background:#07121c}
+.skill-finder label:focus-within{border-color:#d6b77f}
+.skill-finder input{background:none;color:#dbe7ef;font:13px var(--font-sans);outline:none;flex:1;border:0;min-width:0}
+.skill-finder button{color:#ebd4aa;border-color:#bc9f68a6}
+.skill-finder button:disabled{opacity:.56;cursor:default}
+.skill-finder p{font:12px/1.4 var(--font-sans);color:#a9bfcb;grid-column:1/-1;margin:0}
+.skill-finder+.armory-skill-list button{padding:14px 0;overflow-wrap:anywhere}
+@media(max-width:650px){
+ .skill-finder{grid-template-columns:minmax(0,1fr) auto}
+ .skill-finder label{grid-column:1/-1}
+}
+.revision-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+.revision-actions>span{color:#a1b5c4;font-size:12px}
+.revision-actions button.armory-edit{margin:0}
+.revision-dialog{width:min(900px,calc(100vw - 44px));max-width:900px}
+.revision-dialog h2{overflow-wrap:anywhere}
+.revision-comparison{display:grid;gap:18px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.revision-comparison h4{margin:0 0 10px;font:13px var(--font-sans);color:#d4c3a3}
+.revision-comparison pre{height:32vh;background:#07121b;padding:12px;color:#d2dfea;border:1px solid #70839755;border-radius:5px;overflow:auto;margin:0}
+.revision-dialog footer{flex-wrap:wrap;position:sticky;bottom:-4px;background:#0a111c;padding-bottom:5px}
+.revision-dialog footer button:last-child{background:#392f22;color:#f3d9b1}
+@media(max-width:700px){.revision-comparison{grid-template-columns:minmax(0,1fr)}.revision-comparison pre{height:18vh}}
+.armory-saved-entry details{margin-top:14px}
+.armory-saved-entry summary,.resource-form summary{color:#b6c9d6;font-size:12px;cursor:pointer}
+.armory-saved-entry p{margin:5px 0 12px}
+.resource-form .armory-opt{display:flex;align-items:center;gap:8px}
+.resource-form .armory-opt input{width:auto;accent-color:#d6b580}
+.resource-offer{border-block:1px solid #6f889c40;padding:16px 0;display:grid;gap:10px;grid-template-columns:minmax(0,1fr);color:#bccbd6;font-size:13px;line-height:1.5}
+.resource-offer h3{font-size:18px;font-weight:500;color:#efe3d0}
+.resource-offer>button{justify-self:start;margin-top:5px}
+.resource-offer .resource-guidance,.resource-form pre,.armory-saved-entry .resource-guidance{max-height:28vh;overflow:auto;color:#b9cbd9;margin-block:10px}
+.resource-offer .resource-guidance{padding:12px;background:#06121d;border-radius:5px}
+
+.resource-form.armory-add{gap:15px 18px;grid-template-columns:minmax(0,1fr) minmax(0,1fr);max-height:min(79vh,calc(100vh - 124px))}
+.armory-add>*{grid-column:1/-1}
+.armory-add .armory-entry-kind{grid-column:1;grid-row:1;align-self:center}
+.armory-add .resource-form__toolbar{grid-column:2;grid-row:1;justify-content:flex-end;gap:10px}
+.armory-add .resource-form__toolbar small{max-width:88px}
+.armory-add .armory-entry-name{grid-column:1;grid-row:2}
+.armory-add .armory-source{grid-column:2;grid-row:2}
+.armory-add .armory-entry-kind legend{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.armory-add .armory-source small{display:none}
+.resource-dialog .resource-form textarea[aria-label="Example requests"],.armory-saved-entry .resource-form textarea{min-height:56px;height:64px}
+.resource-dialog .resource-form.armory-add textarea[rows="4"]{min-height:78px;height:106px}
+.armory-add label{align-content:start}
+.resource-form button{font:13px/1.4 var(--font-sans)}
+.resource-form button:focus-visible,.resource-form summary:focus-visible{outline:2px solid #d3b782;outline-offset:2px}
+.resource-form footer{padding-top:10px;border-top:1px solid #7e96aa33}
+.resource-form footer button{background:transparent;color:#bcd1de;border-color:#65849950}
+.armory-add footer button:last-child,.resource-offer>button{color:#f4daad;background:#3c3022;border-color:#bf9d6c99}
+.resource-form .resource-notice{font-size:12px;color:#a7bfce}
+.armory-add footer{background:#0a111c;position:sticky;bottom:0;z-index:1}
+.armory-add .resource-form__toolbar button{padding-inline:10px}
+@media(max-height:780px){
+ .resource-form.armory-add{gap:11px 14px}
+ .resource-dialog .resource-form.armory-add textarea[rows="4"]{height:84px}
+ .resource-form.armory-add label{gap:4px}
+ .resource-form.armory-add footer{padding-top:8px}
+}
+@media(max-width:750px){
+ .resource-form.armory-add{grid-template-columns:minmax(0,1fr)}
+ .resource-form.armory-add>*{grid-column:1;grid-row:auto}
+ .armory-add .resource-form__toolbar{justify-content:space-between}
+}
+.armory-hint{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 16px;align-items:center;background:#1323328c;padding:11px 13px;border-left:2px solid #8196aa88;font-size:12px;line-height:1.5;color:#afc0cd}
+.armory-reference :is(p,pre,div){grid-column:1/-1}
+.armory-reference pre{max-height:145px;overflow:auto;background:#0a111c;padding:10px;margin:0}
+.armory-reference div{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.console-message-label .armory-keep{
+  display:inline-flex;align-items:center;gap:4px;margin-left:auto;
+  font:11px var(--font-sans);letter-spacing:normal;text-transform:none;
+  background:transparent;border:0;padding:5px 3px;margin-block:-5px;color:#95aab9;cursor:pointer
+}
+.armory-keep:hover,.armory-keep:focus-visible{color:#f4d79e}
+.console-message-label:has(.armory-receipt){flex-wrap:wrap}
+.console-message-label .armory-receipt{width:100%;color:#c2dbce;font:12px var(--font-sans);letter-spacing:normal;text-transform:none;overflow-wrap:anywhere}
+.resource-dialog.method-dialog{width:min(900px,calc(100vw - 40px));max-width:900px}
+.resource-form.method-form{grid-template-columns:minmax(0,4fr) minmax(0,5fr);gap:16px 26px;line-height:1.4;max-height:76vh}
+.method-fields,.method-source{display:grid;gap:12px;align-content:start}
+.method-source{position:sticky;top:0;align-self:start}
+.method-source textarea{resize:none;height:min(36vh,330px)}
+.method-source button{justify-self:start}
+.method-source p{color:#a5bccb;font:13px/1.55 var(--font-sans)}
+.method-form footer{grid-column:1/-1;position:sticky;bottom:-4px;z-index:1;padding:10px 0 4px;background:#0a111c}
+.method-form footer button{white-space:nowrap}
+.method-form .method-fields label{align-content:start}
+.method-form .method-fields textarea{resize:vertical}
+@media(min-width:741px) and (max-height:820px){
+ .resource-form.method-form{gap:8px 24px}
+ .method-form .method-fields{gap:8px}
+ .method-form .method-fields label{gap:3px}
+ .method-form .method-fields :is(textarea,input:not([type=radio]),select){padding:7px 9px;line-height:1.45}
+ .method-form .method-fields .armory-entry-kind legend{margin-bottom:5px}
+ .method-form .method-fields textarea[rows="4"]{height:76px}
+ .method-form .method-fields textarea[rows="2"]{height:49px}
+ .method-form footer{padding-top:5px}
+}
+.method-form footer button:last-child{color:#f4daad;background:#3c3022;border-color:#bf9d6c99}
+@media(max-width:740px),(max-height:600px){
+ .resource-form.method-form{grid-template-columns:minmax(0,1fr)}
+ .method-source{position:static}
+}
+.armory-reference strong{overflow-wrap:anywhere}
+.armory-guide-example{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px;background:#122232;border:1px solid #6887a04d;border-radius:6px;margin:10px 0}
+.armory-add .armory-guide-example{margin:0;padding:7px 10px}
+.armory-add:has(.armory-guide-example) .resource-notice{margin:0}
+@media(max-height:760px){
+ .resource-form.armory-add:has(.armory-guide-example){row-gap:8px}
+}
+.armory-guide-example div{flex:1 1 180px;min-width:0;overflow-wrap:anywhere}
+.armory-guide-example small{display:block;margin-top:4px;color:#b5c8d5}
+.armory-guide-example .armory-edit+.armory-edit{margin:0}
+.armory-hint strong{font-weight:500;color:#e1e7ea}
+.armory-hint .armory-needs-tools{grid-column:1/-1;color:#e2c896}
+@media(max-width:480px){.armory-hint{grid-template-columns:minmax(0,1fr)}}
+.armory-trial{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;align-items:end;border-top:1px solid #7e96aa40;padding:14px 0 2px;margin-top:16px}
+.armory-trial label{display:grid;gap:7px;color:#c5d1db;font:13px var(--font-sans)}
+.armory-trial input{box-sizing:border-box;width:100%;min-width:0;padding:10px 12px;color:#d9e5ed;border:1px solid #839fb561;border-radius:5px;background:#07121c;font:13px/1.4 var(--font-sans)}
+.armory-trial button{height:40px;padding:0 14px;cursor:pointer;background:#192c39;border:1px solid #65859b66;color:#cfdae1;border-radius:5px;font:13px var(--font-sans)}
+.armory-trial button:disabled{opacity:.55;cursor:default}
+.armory-trial small,.armory-trial [role]{grid-column:1/-1;color:#a4b9c9;font:12px/1.4 var(--font-sans)}
+.armory-trial [role=status]{scroll-margin-block:12px;padding:7px 12px;border-left:2px solid #bf9860;background:#17242d}
+.armory-trial [role=status] p{margin:4px 0}
+.armory-trial [role=status] button{height:32px;margin:5px 0;padding:0 10px;font-size:12px}
+.armory-trial [role=status] p:first-child{color:#e4d6bc}
+@media(max-width:580px){.armory-trial{grid-template-columns:minmax(0,1fr)}}

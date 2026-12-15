@@ -1,4 +1,4 @@
-import { seedAgentEvents } from "../services/agentEvents";
+import { seedAgentEvents, seedLiveAgentEvent, type AgentEvent } from "../services/agentEvents";
 import { seedSkillRuns } from "../services/skillRuns";
 import {AmbientDock} from "../components/panels/AmbientDock";
 import {DEFAULT_VOICE_PREFERENCES} from "../services/voicePreferences";
@@ -8,6 +8,7 @@ import {UsageSummary} from "../components/panels/UsageSummary";
 import {memoryFixture} from "../services/memoryFixture";
 import modelPickerFixture from "../services/modelCatalogFixture.json";
 import { OlympusArmory } from "../components/panels/OlympusArmory";
+import { CommandWorkspace } from "../components/panels/CommandWorkspace";
 import "@fontsource/cinzel/400.css";
 import "@fontsource/inter/400.css";
 import "@fontsource/inter/500.css";
@@ -41,6 +42,7 @@ import { EMPTY_VAULT_GRAPH, type VaultGraphPayload } from "../services/vaultGrap
 import { runProjectRingHarness } from "../services/projectRing.harness";
 import { runGlyphStateHarness } from "../services/glyphState.harness";
 import { runAmbientMotionHarness } from "../services/ambientMotion.harness";
+import { useCommandArmory } from "../hooks/useCommandArmory";
 import { runCapabilitiesHarness } from "../services/capabilities.harness";
 import { suggestionsFor, type CapabilitySnapshot, type Mission, type MissionSnapshot, type MissionStep } from "../services/capabilities";
 import { useCommandView } from "../hooks/useCommandView";
@@ -89,7 +91,49 @@ const projects: TrackedProject[] = ["Olympus", "Pokedex", "Agentic AI", "AI Lear
   nextStep: "", notePath: `project-${i}.md`, warnings: []
 }));
 const graph: VaultGraphPayload = { ...EMPTY_VAULT_GRAPH, nodes: projects.map(p => ({ id: p.notePath!, title: p.name, folder: "Projects", isProject: true, degree: 1, hop: 0 })), edges: [] };
+if(params.has("star-demo")){
+  projects[0].linkedWorktrees=[{path:"D:/tasks/design",branch:"workshop-layout",head:"d91b021",changedFiles:2,lastCommitAt:null}];
+  const path="Research/Workshops/Field notes.md";
+  graph.nodes.push({id:path,title:"Field notes",folder:"Research/Workshops",degree:1,isProject:false,hop:1});
+  let id=701;
+  Object.assign(window,{starDemo:(action:string)=>{
+    const send=(coding:boolean,kind:AgentEvent["kind"],summary:string)=>seedLiveAgentEvent({
+      id:id++,createdAt:new Date().toISOString(),kind,summary,detail:null,subagent:false,
+      runId:coding?"workbench":"workshop",engine:"claude",agent:coding?"coding-delegate":"research",
+      path:kind==="result"?null:coding?"C:/fixture/0/src/layout.ts":path,
+      tool:kind==="result"?null:coding?"Edit":"mcp__olympus__read_vault_note"
+    });
+    if(action==="request")send(false,"tool_call","Requested read of Field notes.md");
+    if(action==="read")send(false,"source_read","Read Field notes.md");
+    if(action==="edit")send(true,"source_edited","Edited layout.ts");
+    if(action==="fail")send(false,"tool_failed","Could not read Field notes.md");
+    if(action==="done"){send(true,"result","Finished");send(false,"result","Finished");}
+  }});
+}
 for (let i = 0; i < (params.has("dense-vault") ? 112 : 32); i++) { const id = `note-${i}.md`; graph.nodes.push({ id, title: `Synthetic note ${i}`, folder: "Research", isProject: false, degree: 1, hop: 1 }); graph.edges.push({ from: projects[i % projects.length].notePath!, to: id }); }
+// Synthetic, deliberately lopsided project. No vault paths or saved text.
+if(params.has("orbit-history")){
+  projects[0].nextStep="Check the spoken update against a current source.";
+  const sessions=Array.from({length:156},(_,i)=>({
+    id:"Sessions/Entry "+i+".md",category:"session" as const,
+    title:["Brief wording","Reading speed","Voice sample","Activity lights","Navigation","Project scope","Tool review"][i%7]+" "+i,
+    projectNotes:[projects[0].notePath!],recordedAt:"2026-"+(10+i%3)+"-"+String(i%27+1).padStart(2,"0")
+  }));
+  graph.orbit={omitted:32,notes:[...sessions,
+    {id:"Decisions/Voice.md",excerptRevision:"a".repeat(64),title:"Use the short version",category:"decision",projectNotes:[projects[0].notePath!],recordedAt:"2026-12-13"},
+    {id:"Research/Crossing.md",title:"Shared research",category:"research",projectNotes:[projects[0].notePath!, projects[1].notePath!],recordedAt:null},
+    {id:"Research/Proof.md",title:"Listening test",category:"research",projectNotes:[projects[0].notePath!],recordedAt:"2026-12-10"},
+    {id:"Research/Plan.md",title:"Preview the route",category:"research",projectNotes:[projects[0].notePath!],recordedAt:"2026-11-18"},
+    {id:"Decisions/Trace.md",title:"Show only confirmed reads",category:"decision",projectNotes:[projects[0].notePath!],recordedAt:"2026-12-08"}
+  ],links:[
+    {from:"Decisions/Voice.md",to:sessions[0].id,kind:"corrects"},
+    {from:"Decisions/Voice.md",to:"Research/Proof.md",kind:"derived"},
+    ...[7,14,21,28,35,42,49,56].map(i=>({from:sessions[i].id,to:"Decisions/Voice.md",kind:"wiki" as const})),
+    ...[4,11,18,25,32,39,46,53,60,67,74,81].map(i=>({from:sessions[i].id,to:"Research/Plan.md",kind:"derived" as const})),
+    ...[3,10,17,24,31,38,45,52].map(i=>({from:sessions[i].id,to:"Decisions/Trace.md",kind:"derived" as const})),
+    {from:"Decisions/Trace.md",to:"Research/Plan.md",kind:"wiki"}
+  ]};
+}
 // `?deck=handoff|done|failed`: a recorded orchestrated run for the Activity Deck. Synthetic, browser only.
 const deckParam = params.get("deck");
 const deckSkills = deckParam ? [{ id: "work-request", title: "Ask Olympus", agent: "olympus", olympian: null, orchestrates: true, engines: ["claude-code"], takesRequest: true, contract: { purpose: "", successCriteria: "", allowedCapabilities: [], loopBudget: 10 } }] : [];
@@ -115,11 +159,109 @@ if (deckParam) {
   seedAgentEvents(events as never);
   seedSkillRuns({ runs: runs as never, skills: deckSkills as never });
 }
-mockIPC(command => {
+let pickedGuide=false;
+const demoPrevious=new Map<string,string>();
+const demoSkills:import("../services/resourceIntake").ResourceSkill[]=[];
+if(params.has("armory-demo")&&params.has("large-library")){
+  for(let i=0;i<100;i++)demoSkills.push({
+    id:"resource-skill-"+i,
+    name:["Orbit illustrator","Motion workshop","Paused guide"][i]??"Report "+i,
+    createdAt:"2026-12-14",instructions:"PRIVATE TEST INSTRUCTIONS",
+    profile:{kind:i===1?"program":"guidance",enabled:i!==2,source:"demo.md",
+      examples:i===0?"Make a 3D video":"Review a report",output:i===0?"scene":undefined}
+  });
+}
+mockIPC((command,args) => {
+  if(params.has("orbit-history")&&command==="memory_orbit_excerpt"){
+    const root=document.documentElement;
+    if(JSON.stringify(args)!==JSON.stringify({revision:"a".repeat(64)}))throw Error("Unexpected quote request");
+    const count=Number(root.dataset.excerpts??0)+1;
+    root.dataset.excerpts=String(count);
+    if(count===1)return null;
+    const quote={text:"Keep the opener to one sentence. Let the listener ask for the rest.",line:8,truncated:true};
+    if(count===3)return new Promise(resolve=>window.setTimeout(()=>resolve({...quote,text:"Delayed excerpt"}),350));
+    return quote;
+  }
+  if(params.has("orbit-history")&&command==="open_vault_note"){
+    const root=document.documentElement;
+    root.dataset.openedNote=String((args as {relativePath?:string}).relativePath);
+    if(!root.dataset.openAttempts){
+      root.dataset.openAttempts="1";
+      throw Error("Synthetic note unavailable");
+    }
+    root.dataset.openAttempts="2";
+    return null;
+  }
+  if(params.has("armory-demo")){
+    const input=args as Record<string,unknown>;
+    if(command==="pick_attachment_file"){
+      if(pickedGuide)return {token:"second",fileName:"timing.md"};
+      pickedGuide=true;
+      return {token:"fixture",fileName:"SKILL.md"};
+    }
+    if(command==="extract_resource_text"&&input.token==="second")return "Hold the opening frame for a beat.";
+    if(command==="extract_resource_text")return "---\nname: Scene Smith\ndescription: Plan a visual explanation in scenes.\nexamples:\n  - Turn an explanation into a 3D video\nallowed-tools: Bash\n---\nFirst write a shot list. Give each scene a camera position and an explanation in plain English.";
+    if(command==="codex_subscription_authorization")return {confirmed:true};
+    if(command==="resource_skill_index")return demoSkills.filter(s=>s.profile?.kind!=="program").map(s=>[s.id,s.name]);
+    if(command==="resource_skills")return demoSkills;
+    if(command==="add_resource_skill"){
+      const value={id:"resource-skill-"+demoSkills.length,name:String(input.name),instructions:String(input.instructions),profile:input.profile as import("../services/resourceIntake").SkillProfile,createdAt:"2026-12-14"};
+      demoSkills.push(value); return value;
+    }
+    if(command==="revise_resource_skill"){
+      const expected=input.expected as import("../services/resourceIntake").ResourceSkill;
+      const index=demoSkills.findIndex(s=>s.id===expected.id);
+      const skill=demoSkills[index];
+      demoPrevious.set(skill.id,skill.instructions);
+      const next={...skill,instructions:String(input.text),revision:(skill.revision??1)+1,
+        profile:skill.profile?{...skill.profile,enabled:false}:undefined};
+      demoSkills[index]=next;
+      return next;
+    }
+    if(command==="previous_resource_skill_text")return demoPrevious.get(String(input.id));
+    if(command==="resource_skill")return demoSkills.find(s=>s.id===input.id);
+    if(command==="set_resource_skill_profile"){
+      const skill=demoSkills.find(s=>s.id===input.id)!;
+      skill.profile=input.profile as typeof skill.profile;
+      return;
+    }
+    if(command==="save_armory_export"){
+      window.dispatchEvent(new CustomEvent("fixture:export",{detail:{kind:input.kind,payload:input.payload}}));
+      return input.kind==="scene";
+    }
+    if(command==="preview_resource_skill_matches"){
+      const s=demoSkills[0];
+      const excluded=s.profile?.except&&String(input.task).includes(s.profile.except);
+      return !excluded&&String(input.task).includes("3D")&&s.profile?.enabled?[{skillId:s.id,name:s.name,kind:"guidance",reason:"Matches your example “"+s.profile.examples+"”"}]:[];
+    }
+    if(command==="send_assistant_message"){
+      const context=input.context as Record<string,unknown>;
+      window.dispatchEvent(new CustomEvent("fixture:dispatch",{detail:context}));
+      return import("../services/armoryOutputs").then(({sceneDemo})=>({
+        content:"Here's why this changes the orbit.\n\n```olympus-scene\n"+JSON.stringify(sceneDemo)+"\n```",
+        research:[],model:"fixture model"
+      }));
+    }
+    if(command==="recommend_resource_skills"){
+      if(!demoSkills.length)return [];
+      const pick=input.requestedSkill as import("../types").RequestedSkill|undefined;
+      const skill=pick?demoSkills.find(s=>s.id===pick.id&&(s.revision??1)===pick.revision):demoSkills[0];
+      if(!skill)return [];
+      const bytes=new TextEncoder().encode(skill.instructions);
+      return crypto.subtle.digest("SHA-256",bytes).then(hash=>[{
+        skillId:skill.id,name:skill.name,description:"Saved instructions · review the imported text before sharing it.",
+        reason:pick?"You selected this entry in the Armory.":"Matches your example “"+skill.profile?.examples+"”",version:skill.profile?.kind==="program"?"Saved program notes":"Saved skill",output:skill.profile?.output,source:skill.profile?.source,
+        contentHash:Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join(""),byteCount:bytes.byteLength,
+        provider:input.conversationProvider,model:input.claudeModel??input.codexModel??"fixture model",proposalId:"fixture",expiresAt:Date.now()/1000+90
+      }]);
+    }
+    if(command==="cancel_delegation_proposal")return;
+  }
   invoked.push(command);
   if (command.startsWith("plugin:event|")) return 1;
   if (command === "agent_events") return [];
   if (command === "skill_catalog") return deckSkills;
+  if (command === "list_skill_runs" && params.has("workspace")) return [workspaceBrief];
   if (command === "list_skill_runs" || command === "agent_usage") return [];
   if (command === "fetch_vault_graph") return graph;
   if (command === "fetch_recent_vault_writes") return [];
@@ -127,7 +269,11 @@ mockIPC(command => {
   if (command === "memory_request_evidence") return structuredClone(memoryFixture);
   if (command === "model_routes") return modelPickerFixture;
   if (command === "save_model_selection") return null;
-  if (command === "list_conversations") return structuredClone(chatFixture);
+  if (command === "list_conversations") {
+    const rows = structuredClone(chatFixture);
+    if (params.has("workspace")) rows[0].title = "Planning the first workshop";
+    return rows;
+  }
   if (command === "load_conversation") return [...history, ...thisLaunch];
   if (command === "search_conversations") return [{ conversationId: "chat-memory", title: chatFixture[1].title, messageId: "m3", role: "assistant", at: chatFixture[0].updatedAt,
     snippet: "…every chat is kept, and the \u0002memory\u0003 note in Obsidian is updated after a chat goes quiet…" }];
@@ -169,6 +315,13 @@ function codingMission(phase: "editing" | "approval" | "verifying"): Mission {
     steps: [step("planning", "Plan the change", "coding-delegate", "completed"), step("editing", "Building interface components", "coding-delegate", phase === "verifying" ? "completed" : "active"), step("review", "Verify the result", "verification", phase === "verifying" ? "active" : "pending")] };
 }
 const CODING_CYCLE: readonly [number, "editing" | "approval" | "verifying" | null][] = [[0, null], [5, "editing"], [17, "approval"], [24, "editing"], [30, "verifying"], [36, null]];
+const workspaceBrief = {
+  id:"skill-reference", skillId:"opening-brief", status:"completed",
+  startedAt:"2026-09-28T09:00:00Z", finishedAt:"2026-09-28T09:01:00Z",
+  output:{brief:"I'd try the smaller workshop first. You wanted a chance to see people use the prototype, and the library just offered you a room for Thursday. A handful of people around one table would tell you more than a full room watching a demo.",
+    items:[{headline:"A smaller workshop",why:"The library offered a room for six. Your notes say the next question is where first-time users get stuck.",recommendation:"Give each person the prototype before you explain it.",sources:[{tool:"read_vault_note",reference:"Workshop goals"},{tool:"read_mail_thread",reference:"Library room offer"}]}],
+    coverage:"Workshop notes and the room offer. Availability is unconfirmed."}
+};
 const chatFixture: ConversationSummary[] = [
   { id: "chat-launch", title: "Which of my research notes support evidence-first review?", summary: "", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), messageCount: 4, legacy: false, vaultPath: null },
   { id: "chat-memory", title: "How Olympus should remember", summary: "Agreed that every chat is kept, saved to Obsidian and learned from automatically; temporary chats are not.", createdAt: new Date(Date.now() - 26 * 3600_000).toISOString(), updatedAt: new Date(Date.now() - 25 * 3600_000).toISOString(), messageCount: 14, legacy: false, vaultPath: "10 - Conversations/2026/10/How Olympus should remember.md" },
@@ -186,7 +339,12 @@ const thisLaunch: ConversationMessage[] = [
   { id: "s4", role: "assistant", timestamp: "09:04", at: new Date().toISOString(), content: "Whether the review step slows delivery. The library has one article arguing it does, from a different domain. That is the claim a verification run would mark insufficient." }
 ];
 
-function Harness() {
+function ArmoryDemo(){
+  const preview=useCommandArmory(false,null);
+  return <Harness capabilities={preview.capabilities!}/>;
+}
+
+function Harness({capabilities}:{capabilities:CapabilitySnapshot}) {
   const flagship = params.has("flagship");
   const [key, setKey] = useState(0), [destination, setDestination] = useState<null | { runId?: string; projects?: boolean }>(null);
   const [layout, setLayout] = useState<"compact" | "expanded">(scenario === "chat-compact" ? "compact" : "expanded");
@@ -203,10 +361,13 @@ function Harness() {
   const command = useCommandView(capabilities, missionSnapshot, fixtureNow);
   const [extraMessages,setExtraMessages]=useState<ConversationMessage[]>([]);
   const [briefFixturePending,setBriefFixturePending]=useState(params.get("brief-update")==="pending");
-  const previousBriefFixture:ConversationMessage|null=params.has("brief-update")?{id:"previous-fixture",role:"assistant",timestamp:"Yesterday",at:"2026-11-07T17:00:00Z",content:"Your workshop delivery was due Tuesday. This is the last completed brief, not a new update."}:null;
+  const [mailWarning] = useState(params.get("brief-update")==="mail" ?
+    {text:"Reconnect Gmail to include newer mail. Last sync Dec 6, 12:20 PM.",settings:true} : null);
+  const previousBriefFixture:ConversationMessage|null=params.get("brief-update")==="saved"?
+    {id:"conversation-briefing-skill-reference",role:"assistant",timestamp:"Earlier",at:workspaceBrief.finishedAt,content:workspaceBrief.output.brief}:params.has("brief-update") && !mailWarning?{id:"previous-fixture",role:"assistant",timestamp:"Yesterday",at:"2026-11-07T17:00:00Z",content:"Your workshop delivery was due Tuesday. This is the last completed brief, not a new update."}:null;
   useEffect(()=>{
-    if(!params.has("conversation-test"))return;
-    const receive=()=>setExtraMessages(items=>[...items,{id:`incoming-${items.length}`,role:"assistant",at:new Date().toISOString(),timestamp:"Now",content:"Synthetic new response for scroll verification."}]);
+    if(!params.has("conversation-test")&&!params.has("armory-demo"))return;
+    const receive=(event:Event)=>setExtraMessages(items=>[...items,{id:`incoming-${items.length}`,role:"assistant",at:new Date().toISOString(),timestamp:"Now",content:params.has("armory-demo")&&event instanceof CustomEvent&&typeof event.detail==="string"?event.detail:"Synthetic new response for scroll verification."}]);
     window.addEventListener("fixture:conversation-reply",receive);
     return()=>window.removeEventListener("fixture:conversation-reply",receive);
   },[]);
@@ -216,7 +377,12 @@ function Harness() {
   if(params.has("briefing-coverage"))messages.push({id:"conversation-briefing-coverage-fixture",role:"assistant",timestamp:"Now",content:"Your electric bill is set to autopay on November 24, so you don't need to send a separate payment.",briefing:{kind:"model_synthesis",preparedAt:Date.now(),sources:[{id:"mail:fixture",revision:"a".repeat(64)}],packetRevision:"b".repeat(64),provider:"fixture",model:"fixture",requestId:"fixture-brief",coverage:{mail:true,projects:true}}});
 
   const suggestions = useMemo(() => suggestionsFor(capabilities), []);
-  const [chatSession, setChatSession] = useState<ChatSession>({ id: "chat-launch", title: "", temporary: false });
+  const [chatSession, setChatSession] = useState<ChatSession>({ id: "chat-launch", title: params.has("workspace") ? "Planning the first workshop" : "", temporary: params.has("temporary-demo") });
+  if (params.has("workspace") && chatSession.id === "chat-launch") {
+    messages.splice(0, messages.length, {id:"workshop-question",role:"user",timestamp:"Yesterday",content:"Before we invite everyone, what would help us learn the most from a first workshop?"});
+    if (params.get("brief-update")!=="saved") messages.push({id:"conversation-briefing-skill-reference",role:"assistant",kind:"briefing",content:workspaceBrief.output.brief,timestamp:"08:30"});
+    if(params.has("armory-demo"))messages.push(...extraMessages);
+  }
   const chats: ChatControls = {
     session: chatSession,
     onNew: temporary => { setChatSession({ id: `fixture-${Date.now()}`, title: "", temporary: Boolean(temporary) }); return null; },
@@ -240,7 +406,10 @@ function Harness() {
   return <><BackgroundLayer /><main className="app-shell mode-command" data-chat-layout={layout}><div className="panel-slot panel-slot-header"><HeaderBar mode="command" onSelectMode={() => {}} projects={projects} /></div>
     <div className="dashboard-body"><section className="main-grid">
       <aside className="tools-rail dashboard-column panel-shell surface-chrome" aria-label="Global icon rail">{[Layers, MessageSquare, BookOpen, Network].map((Icon, i) => <span key={i} style={{ padding: "12px 8px", color: "#a9b7c5" }}><Icon size={17} /></span>)}</aside>
-      {flagship ? <OlympusArmory capabilities={capabilities} missions={missionSnapshot} preview selectedAgent={command.agent} onSelectAgent={command.selectAgent} onDestination={destination=>setDestination(destination==="project"?{projects:true}:{})}/> : <CommandAgentCatalog key={key} client={client} available selectedId={command.agent} onSelect={command.selectAgent}
+      {flagship ? <OlympusArmory capabilities={capabilities} missions={missionSnapshot} preview selectedAgent={command.agent} onSelectAgent={command.selectAgent} onDestination={destination=>setDestination(destination==="project"?{projects:true}:{})}
+        workspace={params.has("workspace") ? <CommandWorkspace chats={chats} disabled={false} projects={projects}
+          onProject={()=>setDestination({projects:true})} onAllProjects={()=>setDestination({projects:true})}
+          onConversation={()=>window.dispatchEvent(new Event("olympus:focus-console"))} /> : undefined}/> : <CommandAgentCatalog key={key} client={client} available selectedId={command.agent} onSelect={command.selectAgent}
         onResearch={runId => setDestination({ runId })} onProjects={() => setDestination({ projects: true })}
         capabilities={capabilities} working={command.focus.agents} orchestrating={command.focus.running} selectedCapability={command.selectedCapability} onSelectCapability={command.setSelectedCapability} />}
       <section className="center-stack dashboard-column"><div className="panel-slot panel-slot-instrument">
@@ -249,7 +418,15 @@ function Harness() {
           onHoverDomain={command.setHoverDomain} onSelectDomain={command.setSelectedDomain} onSelectCapability={command.setSelectedCapability} />
       </div>{params.has("usage-fixture")&&<span className="usage-fixture-label">SYNTHETIC USAGE PREVIEW</span>}{flagship && <UsageSummary layout="dock" managementApi={usageManagementFixture} previewLabel={params.has("usage-fixture")?"Synthetic usage fixture / no provider calls":undefined} snapshots={params.has("usage-fixture")?usageFixture(params.get("usage-fixture")==="fresh",params.get("usage-fixture")==="historical"):undefined}/>}</section>
       <section className="right-stack dashboard-column"><div className="panel-slot panel-slot-chat">
-        <ChatPanel companion={flagship} inspectionProjects={["fixture-repo"]} messages={messages} autoSpeak={false} onAutoSpeakChange={() => {}} onOpenPreferences={() => {}} onSendMessage={() => { mutations++; }}
+        <ChatPanel companion={flagship} inspectionProjects={["fixture-repo"]} messages={messages} autoSpeak={false} onAutoSpeakChange={() => {}}
+          briefMailWarning={mailWarning} onOpenPreferences={() => { document.documentElement.dataset.preferencesRequested="true"; }} onSendMessage={(text,_,requestedSkill) => {
+            mutations++;
+            if(params.has("armory-demo")&&requestedSkill)void import("../services/assistant").then(({requestAssistantReply})=>
+              requestAssistantReply([{role:"user",id:"manual",timestamp:"Now",content:text}],{} as import("../types").OlympusSettings,[],undefined,
+                {requestedSkill,engineChoice:{provider:"codex",codexModel:"gpt-6.3-astra",claudeModel:"claude-sonnet-5-5"}})
+            ).catch(e=>{if(!String(e).includes("cancelled"))throw e;});
+          }}
+          onNewBriefing={params.has("workspace") ? async()=>{} : undefined}
           previousBriefing={previousBriefFixture} briefingPending={briefFixturePending} briefingNoUpdate={params.get("brief-update")==="empty"} briefingCompared={params.get("brief-update")==="shadow"} onCancelBriefing={async()=>{document.documentElement.dataset.briefCancelled="true";setBriefFixturePending(false)}}
           activeMissions={command.liveMissions} selectedMissionId={command.selectedMissionId} onSelectMission={command.selectMission} layout={layout} onLayoutChange={setLayout} mission={command.mission} capabilities={capabilities} suggestions={flagship?suggestions.slice(0,3):suggestions}
           onOpenMission={destination => setDestination(destination === "research" ? {} : { projects: true })} onDismissMission={command.dismissMission} chats={flagship ? chats : undefined} />
@@ -319,7 +496,7 @@ async function markVisualReady() {
   document.documentElement.dataset.visualReady = scenario;
 }
 
-createRoot(document.getElementById("root")!).render(<Harness />);
+createRoot(document.getElementById("root")!).render(params.has("armory-demo")?<ArmoryDemo/>:<Harness capabilities={capabilities}/>);
 const wait = (ms = 180) => new Promise(r => setTimeout(r, ms));
 async function checks() {
   const results: string[] = []; const check = (condition: unknown, label: string) => { if (!condition) throw Error(label); results.push(label); };

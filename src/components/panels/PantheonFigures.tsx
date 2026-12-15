@@ -1,27 +1,26 @@
 import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import type {Mission} from '../../services/capabilities';
 import {inspectConstellationAgent,useAgentHighlight} from '../../services/agentConstellation';
-import {MANIFESTED_FIGURES,PANTHEON_FIGURES,agentSessions,sessionClock} from '../../services/pantheonFigureState';
+import {MANIFESTED_FIGURES,PANTHEON_FIGURES,agentSessions} from '../../services/pantheonFigureState';
 import {SKINS,SKIN_PICKER,pantheonSkin,setPantheonSkin,subscribePantheonSkin} from '../../services/pantheonSkins';
 import './pantheonFigures.css';
+import type {ArtifactStep} from "../../services/artifactStars";
+import {actionLabel} from "./ArtifactNavigator";
 
 /**
  * The HTML half of each manifested god: hit target, name plate and session
  * indicator. The scene positions the element and writes `data-figure-state`;
  * the session text comes from the recorded mission, never from the animation.
  */
-export function PantheonFigures({missions}:{missions:readonly Mission[]}){
+export function PantheonFigures({missions,work}:{missions:readonly Mission[];work?:ReadonlyMap<string,ArtifactStep>}){
  const highlight=useAgentHighlight();
  const sessions=agentSessions(missions);
- const live=[...sessions.values()].some(s=>s.kind==='active'&&s.startedAt);
- const [now,setNow]=useState(()=>Date.now());
- useEffect(()=>{if(!live)return;setNow(Date.now());const timer=window.setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer);},[live]);
  return <div className="pantheon-figures" role="group" aria-label="Pantheon figures">
   {PANTHEON_FIGURES.filter(f=>MANIFESTED_FIGURES.includes(f.id)).map(f=>{
-   const s=sessions.get(f.agent),clock=s?sessionClock(s.startedAt,now):null;
-   const status=!s?null:s.kind==='failed'?'Step failed':s.kind==='waiting'?(s.approval?'Awaiting your approval':'Waiting'):clock?`Session active · ${clock}`:'Session active';
+   const s=sessions.get(f.agent),step=work?.get(f.agent);
+   const status=step?actionLabel(step):!s?null:s.kind==='failed'?'Step failed':s.kind==='waiting'?(s.approval?'Awaiting your approval':'Waiting'):'Session active';
    return <button key={f.id} type="button" className="pantheon-figure" data-figure-id={f.id} data-side={f.station[0]>0?"left":"right"} {...highlight.bind(f.agent)} onClick={()=>inspectConstellationAgent(f.agent)} aria-label={`Inspect ${f.name}, ${f.role}${s?`: ${s.step}, ${status}`:''}`}>
-    {s&&<span className="pantheon-figure__session" data-kind={s.kind}><b>{f.name}</b><span>{s.step}</span><small>{status}</small></span>}
+    {(s||step)&&<span className="pantheon-figure__session" data-kind={step?.state==="failed"?"failed":s?.kind??"active"}><b>{f.name}</b><span>{step?.asset.label??s?.step}</span><small>{status}</small></span>}
     <span className="pantheon-figure__label"><strong>{f.name}</strong><em>{f.role}</em></span>
    </button>;
   })}

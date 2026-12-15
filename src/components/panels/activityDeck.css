@@ -139,6 +139,9 @@ button.deck-operation:hover{border-color:#d7b77f66}
 .deck-status[data-status="working"]{border-color:#5aa0d880;color:#8cc4f2}
 .deck-status[data-status="waiting"],.deck-status[data-status="unavailable"]{border-color:#d98a7280;color:#eda58f}
 .deck-status[data-status="core"]{border-color:#d9a94e80;color:#f0c66f}
+.armory-pane .deck-idle-row:has(.deck-emblem--small){gap:5px;padding-inline:6px}
+.armory-pane .deck-idle-row:has(.deck-emblem--small) .deck-status{min-width:56px;padding-inline:4px;letter-spacing:.04em}
+.armory-pane .deck-idle-row:has(.deck-emblem--small) strong{font-size:12px}
 .armory-pane .deck-idle-row strong{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .deck-status[data-status="unverified"],.deck-status[data-status="planned"]{border-color:#8196a655;color:#9fb0be}
 

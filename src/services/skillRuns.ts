@@ -8,9 +8,9 @@ export interface Olympian { id: string; name: string; title: string; tools: stri
 export interface SkillEntry { id: string; title: string; agent: string; olympian: Olympian | null; /** Whether the run may hand parts to other Olympians. */ orchestrates: boolean; engines: string[]; /** Whether a run needs Kevin's own question. */ takesRequest: boolean; contract: { purpose: string; successCriteria: string; allowedCapabilities: string[]; loopBudget: number } }
 
 /** A citation. `verified` is false when the run never asked for or was shown what the reference names. */
-export interface SourceRef { tool: string; reference: string; verified?: boolean }
+export interface SourceRef { tool: string; reference: string; verified?: boolean; paged?: boolean }
 export const describeSource = (source: SourceRef) => `${source.tool}: ${source.reference}${source.verified === false ? " (not confirmed against this run)" : ""}`;
-export interface BriefItem { headline: string; why: string; actionNeeded: boolean; sources: SourceRef[] }
+export interface BriefItem { headline: string; why: string; recommendation?: string; actionNeeded: boolean; sources: SourceRef[] }
 export interface BriefOutput { brief: string; coverage: string; items: BriefItem[] }
 /** A part of a request the orchestrator handed to a specialist, as its own recorded run. */
 export interface Handoff { agent: string; name: string; task: string; status: "completed" | "failed"; runId: string }
@@ -32,6 +32,50 @@ export const isVisionReview = (output: SkillOutput): output is VisionReviewOutpu
 export const isVerdicts = (output: SkillOutput): output is VerdictOutput => "verdicts" in output;
 export const isBrief = (output: SkillOutput): output is BriefOutput => "brief" in output;
 
+/** Only newer briefing bubbles carry an exact native run identity. */
+export const briefingRunId = (messageId: string): string | null => {
+  const prefix = "conversation-briefing-";
+  const id = messageId.startsWith(prefix) ? messageId.slice(prefix.length) : "";
+  return id.startsWith("skill-") && id.length > 6 ? id : null;
+};
+
+export function boundBriefDetails(messageId: string, spoken: string, run: SkillRun | undefined): BriefOutput | null {
+  if (!run || run.id !== briefingRunId(messageId) || run.skillId !== "opening-brief" || run.status !== "completed") return null;
+  const output = run.output;
+  if (!output || typeof output !== "object" || !isBrief(output) || output.brief !== spoken ||
+      typeof output.coverage !== "string" || !Array.isArray(output.items)) return null;
+  // Imported and older rows may predate the current schema. A malformed
+  // reference must not take down the transcript when its disclosure opens.
+  const valid = output.items.every(item => item && typeof item.headline === "string" &&
+    typeof item.why === "string" && (item.recommendation == null || typeof item.recommendation === "string") &&
+    Array.isArray(item.sources) && item.sources.every(source => source &&
+      typeof source.reference === "string" && typeof source.tool === "string" &&
+      (source.verified == null || typeof source.verified === "boolean")));
+  if (!valid) return null;
+  const limit = historicalMailLimit(run.mailLimit);
+  return limit ? {...output, coverage:limit + " " + output.coverage} : output;
+}
+
+type MailLimit = "busy" | "failed" | "behind" | "unknown";
+/** Historical coverage only. Never infer today's connection state from an earlier run. */
+export function historicalMailLimit(value?: MailLimit): string | null {
+  switch(value) {
+    case "busy": return "Gmail was still updating when this brief started. Some messages may be missing.";
+    case "failed": return "Gmail had a sync problem when this brief started. Some messages may be missing.";
+    case "behind": return "Gmail was due for a sync when this brief started. Some messages may be missing.";
+    case "unknown": return "Olympus couldn’t confirm how current Gmail was when this brief started.";
+    default: return null;
+  }
+}
+
+/** Expand retained evidence only; never regenerate, save a chat or enqueue speech. */
+export async function loadBriefDetails(messageId: string, spoken: string): Promise<BriefOutput | null> {
+  const runId = briefingRunId(messageId);
+  if (!runId) return null;
+  const runs = await invoke<SkillRun[]>("list_skill_runs", { runId });
+  return boundBriefDetails(messageId, spoken, runs.find(run => run.id === runId));
+}
+
 /** What Olympus observed an engine do, from run outcomes (`agent_usage`). A floor, not the account's meter. */
 export interface EngineUsage { engine: string; runs: number; failed: number; seconds: number; inputTokens: number; outputTokens: number; reportedCostUsd: number }
 
@@ -44,6 +88,7 @@ export function describeUsage(usage: EngineUsage, label: string): string {
 }
 
 export interface SkillRun {
+  mailLimit?: MailLimit;
   id: string; skillId: string; skillVersion: number; engine: string; agent: string;
   status: "running" | "completed" | "failed";
   parentRun: string | null;
@@ -53,22 +98,28 @@ export interface SkillRun {
 
 /** How long a finished brief still counts as the brief for a reopen. */
 export const BRIEF_REUSE_MS = 20 * 60_000;
-/**
- * The brief to show again instead of preparing a new one. On 2026-11-15 Olympus
- * was reopened seventeen times and prepared seventeen briefs, each a full engine
- * run, most of them minutes apart with nothing new to say.
- */
-export function reusableBrief(runs: readonly SkillRun[], now: number): SkillRun | null {
-  const latest = runs.filter(run => run.skillId === "opening-brief" && run.status !== "running").sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
-  if (!latest || latest.status !== "completed" || !latest.finishedAt || !latest.output || !isBrief(latest.output)) return null;
-  const age = now - Date.parse(latest.finishedAt);
-  return age >= 0 && age < BRIEF_REUSE_MS ? latest : null;
+type BriefAttempt = Pick<SkillRun, "startedAt" | "status">;
+export interface BriefStartupState {
+  workflow: "legacy" | "harness" | "shadow" | "investigative";
+  saved: { id: string; finishedAt: string; brief: string; mailLimit?: MailLimit } | null;
+  attempt: BriefAttempt | null;
+  lastCompletedAt: string | null;
+}
+export function briefStartupState(conversationId: string, preview = true): Promise<BriefStartupState> {
+  return invoke("brief_startup_state", { conversationId, preview });
+}
+export function recentPreview(state: BriefStartupState, now: number) {
+  const saved = state.saved;
+  if (state.workflow !== "harness" || !saved || !saved.id ||
+      typeof saved.brief !== "string" || !saved.brief.trim()) return null;
+  const age = now - Date.parse(saved.finishedAt);
+  return age >= 0 && age < BRIEF_REUSE_MS ? saved : null;
 }
 
 /** How long after the last brief a return to the window earns a new one. */
 export const BRIEF_STALE_MS = 8 * 60 * 60_000;
 /** True when briefs have run before and the newest attempt, whatever came of it, started more than eight hours ago. */
-export function staleBrief(runs: readonly SkillRun[], now: number): boolean {
+export function staleBrief(runs: readonly (BriefAttempt & { skillId: string })[], now: number): boolean {
   const latest = runs.filter(run => run.skillId === "opening-brief").sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
   return !!latest && latest.status !== "running" && now - Date.parse(latest.startedAt) > BRIEF_STALE_MS;
 }
@@ -79,7 +130,11 @@ export interface SkillRunState { skills: SkillEntry[]; runs: SkillRun[]; usage: 
 export function mergeSkillRuns(current: readonly SkillRun[], incoming: readonly SkillRun[]): SkillRun[] {
   const byId = new Map<string, SkillRun>();
   for (const run of current) byId.set(run.id, run);
-  for (const run of incoming) byId.set(run.id, run);
+  for (const run of incoming) {
+    const known = byId.get(run.id);
+    if (known && known.status !== "running" && run.status === "running") continue;
+    byId.set(run.id, run);
+  }
   return [...byId.values()].sort((a, b) => b.startedAt.localeCompare(a.startedAt) || b.id.localeCompare(a.id));
 }
 
@@ -174,26 +229,44 @@ export function matchChatHandoff(text: string, earlier: readonly EarlierTurn[] =
 }
 
 /** Starts "Ask Olympus" and resolves with the run once it has finished or stopped. Rejects if it could not start. */
-export async function runOperation(request: string | null, engine = "claude-code", skillId: ChatHandoff["skillId"] | "opening-brief" | "vision-review" = "work-request"): Promise<SkillRun> {
+export async function runOperation(request: string | null, engine = "claude-code", skillId: ChatHandoff["skillId"] | "opening-brief" | "vision-review" = "work-request", signal?: AbortSignal, briefChat?: string): Promise<SkillRun> {
+  signal?.throwIfAborted();
   let started: SkillRun;
-  try { started = await invoke<SkillRun>("start_skill_run", { skillId, engine, request }); }
+  let joined = false;
+  try { started = await invoke<SkillRun>("start_skill_run", { skillId, engine, request, ...(briefChat ? {briefChat} : {}) }); }
   catch (error) {
-    // One run per skill at a time. A run of this skill already in progress (started at app
-    // open, or by a second click) is the one to wait for, not a reason to fail.
-    const running = String(error).includes("already running") && skillId === "opening-brief"
-      ? (await invoke<SkillRun[]>("list_skill_runs", { limit: 20 }).catch(() => [])).find(run => run.skillId === skillId && run.status === "running")
+    // Only join a request issued for this chat. A development experiment or
+    // an Armory invocation can be running the same skill at the same time.
+    const running = String(error).includes("already running") && skillId === "opening-brief" && briefChat
+      ? await invoke<SkillRun | null>("active_chat_brief", {conversationId: briefChat}).catch(() => null)
       : undefined;
-    if (!running) throw error;
+    if (!running || running.skillId !== "opening-brief" || running.status !== "running") throw error;
+    if (running.engine !== engine || (running.request?.trim() || null) !== (request?.trim() || null)) {
+      throw Error("A different briefing is already running in this chat. Your new request hasn’t started.");
+    }
     started = running;
+    joined = true;
   }
   set({ runs: mergeSkillRuns(state.runs, [started]), error: null });
-  return new Promise(resolve => {
+  return new Promise((resolve, reject) => {
     const settled = () => state.runs.find(run => run.id === started.id && run.status !== "running");
     // The update event is the normal path; the poll covers one that was missed.
-    const poll = window.setInterval(() => void invoke<SkillRun[]>("list_skill_runs", { limit: 20 }).then(runs => set({ runs: mergeSkillRuns(state.runs, runs) })).catch(() => undefined), 4000);
-    const check = () => { const run = settled(); if (run) { window.clearInterval(poll); unsubscribe(); resolve(run); } };
+    const poll = window.setInterval(() => void invoke<SkillRun[]>("list_skill_runs", { runId: started.id }).then(runs => set({ runs: mergeSkillRuns(state.runs, runs) })).catch(() => undefined), 4000);
+    const cleanup = () => { window.clearInterval(poll); unsubscribe(); signal?.removeEventListener("abort", stop); };
+    const stop = () => {
+      cleanup();
+      if (joined || skillId !== "opening-brief" || settled()) {
+        reject(Error(joined ? "Stopped waiting. The pre-existing run continues." : "Stopped waiting for the result."));
+        return;
+      }
+      void invoke<boolean>("cancel_opening_brief", {runId: started.id}).then(accepted => {
+        reject(Error(accepted ? "Brief stop requested. Work already processed may count toward usage." : "Stopped waiting. The run may already have finished."));
+      }, () => reject(Error("Stopped waiting. Olympus could not confirm the worker received the stop request.")));
+    };
+    const check = () => { const run = settled(); if (run) { cleanup(); resolve(run); } };
     const unsubscribe = subscribeSkillRuns(check);
-    check();
+    if (signal?.aborted) stop();
+    else { signal?.addEventListener("abort", stop, {once:true}); check(); }
   });
 }
 

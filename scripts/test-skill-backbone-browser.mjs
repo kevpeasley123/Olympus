@@ -13,10 +13,13 @@ try {
  await page.waitForFunction(()=>Number(document.querySelector('.hybrid-core canvas')?.dataset.assetNodes)>0);
  const identity=await canvas.elementHandle();
  const yaw=await canvas.getAttribute('data-galaxy-yaw');
- const toggle=page.getByRole('group',{name:'Conversation engine'});
- for(const name of ['Codex','Claude Code']){
-   await toggle.getByRole('button',{name,exact:true}).click();
-   assert.equal(await toggle.getByRole('button',{name,exact:true}).getAttribute('aria-pressed'),'true');
+ assert.equal(await page.locator('.instrument-engine').count(),0);
+ for(const [name,provider] of [[/Codex/,'codex'],[/Sonnet/,'claude-code']]){
+   const picker=page.getByRole('dialog',{name:'Choose a model'});
+   if(!await picker.isVisible())await page.getByRole('button',{name:/Choose model:/}).click();
+   await picker.getByRole('radio',{name}).first().click();
+   await page.locator('.command-instrument[data-engine="'+provider+'"]').waitFor({timeout:4000});
+   await page.keyboard.press('Escape');
    assert(await identity.evaluate(el=>el.isConnected));
  }
  await page.waitForFunction(old=>document.querySelector('.hybrid-core canvas')?.dataset.galaxyYaw!==old,yaw);
@@ -28,7 +31,8 @@ try {
      revision:"b".repeat(40),previous:"a".repeat(40),observedAt:new Date().toISOString(),
    }) : previous(cmd,args,...rest);
  });
- await page.getByRole('button',{name:/^Skills\s*\d/}).first().click();
+ await page.getByRole('button',{name:'Armory',exact:true}).click();
+ await page.getByRole('region',{name:'Skills'}).getByRole('button',{name:'Project Change Review'}).click();
  const panel=page.getByRole('dialog');
  await panel.getByText('Project Change Review',{exact:true}).first().click();
  await panel.getByLabel('Project folder name').fill('Fixture');
@@ -39,6 +43,7 @@ try {
  assert(await panel.getByRole('button',{name:'Disable daily review of Fixture'}).isVisible());
  await panel.getByRole('button',{name:'Disable daily review of Fixture'}).click();
  await panel.getByRole('button',{name:'Close Armory'}).click();
+ await page.getByRole('button',{name:'Activity',exact:true}).click();
  await page.getByRole('button',{name:'Diagnostics',exact:true}).click();
  await page.getByRole('list',{name:'Source access history'}).getByText(/Fixture · Git HEAD/).waitFor();
  await mkdir('output/skill-backbone',{recursive:true});
@@ -56,7 +61,12 @@ try {
  assert.equal(await citation.count(),1,'Polling the same source record twice does not duplicate it');
  await page.waitForTimeout(450);
  await page.screenshot({path:'output/skill-backbone/pulse.png'});
- await toggle.getByRole('button',{name:'Codex',exact:true}).click();
+ await page.keyboard.press('Escape');
+ await page.getByRole('dialog').waitFor({state:'hidden',timeout:4000});
+ await page.getByRole('button',{name:/Choose model:/}).click();
+ await page.getByRole('dialog',{name:'Choose a model'}).getByRole('radio',{name:/Codex/}).first().click();
+ await page.keyboard.press('Escape');
+ await page.locator('.command-instrument[data-engine="codex"]').waitFor({timeout:4000});
  await page.waitForTimeout(550);
  await page.screenshot({path:'output/skill-backbone/codex.png'});
  await page.goto(fixture+'reduced-motion&missions=2');

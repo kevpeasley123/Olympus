@@ -24,21 +24,28 @@ export function EngineSettings({autoInspect=true,inspection}:{autoInspect?:boole
   const [codexBusy, setCodexBusy] = useState(false);
   const [briefRoute,setBriefRoute] = useState("ollama");
   const [briefWorkflow,setBriefWorkflow] = useState("legacy");
+  const [briefModel,setBriefModel] = useState("claude-opus-5-5");
+  const [briefModelBusy,setBriefModelBusy] = useState(false);
   const [memoryRoute,setMemoryRoute] = useState("claude-code");
   const [routesLoaded,setRoutesLoaded] = useState(false);
   useEffect(()=>{if(desktop&&!inspection){
     void loadCodexAuthorization().then(setCodex,()=>setCodex(null));
-    void invoke<{settings:Record<string,string>}>("load_persisted_state").then(({settings})=>{
+    void invoke<Record<string,string>>("load_engine_settings").then(settings=>{
       setBriefRoute(settings["briefing.provider.v1"]??"ollama");setBriefWorkflow(settings["briefing.workflow.v1"]??"legacy");setRoutesLoaded(true);
+      setBriefModel(settings["briefing.claude-model.v1"]??"claude-opus-5-5");
       setMemoryRoute(settings["chatMemory.provider.v1"]??"claude-code");
     },()=>setRoutesLoaded(false));
   }},[desktop,inspection]);
   async function changeCodex(action:()=>Promise<CodexSubscriptionAuthorization>){setCodexBusy(true);try{setCodex(await action());setError(null)}catch(e){setError(String(e))}finally{setCodexBusy(false)}}
-  async function saveBriefRoute(provider:string,workflow:string){
-    try{await invoke("save_settings",{settings:{"briefing.provider.v1":provider,"briefing.workflow.v1":workflow}});setBriefRoute(provider);setBriefWorkflow(workflow);setError(null)}catch(e){setError(String(e))}
+  async function saveBriefSetting(key:"briefing.provider.v1"|"briefing.workflow.v1",value:string){
+    try{await invoke("save_settings",{settings:{[key]:value}});if(key==="briefing.provider.v1")setBriefRoute(value);else setBriefWorkflow(value);setError(null)}catch(e){setError(String(e))}
   }
   async function saveMemoryRoute(provider:string){
     try{await invoke("save_settings",{settings:{"chatMemory.provider.v1":provider}});setMemoryRoute(provider);setError(null)}catch(e){setError(String(e))}
+  }
+  async function saveBriefModel(model:string){
+    setBriefModelBusy(true);
+    try{await invoke("save_settings",{settings:{"briefing.claude-model.v1":model}});setBriefModel(model);setError(null)}catch(e){setError(String(e))}finally{setBriefModelBusy(false)}
   }
   useEffect(() => { if (desktop && !inspection) loadClaudeAuthorization().then(setClaude, () => setClaude(null)); }, [desktop, inspection]);
 
@@ -81,8 +88,9 @@ export function EngineSettings({autoInspect=true,inspection}:{autoInspect?:boole
         <button type="button" className="ghost-action" disabled={codexBusy} onClick={()=>void changeCodex(codex.confirmed?revokeCodexSubscription:()=>confirmCodexSubscription(codex.statement))}>{codexBusy?"Checking sign-in…":codex.confirmed?"Withdraw confirmation":"I confirm"}</button>
       </fieldset>:null}
       {desktop&&routesLoaded?<fieldset><legend>Opening briefs</legend>
-        <label>Reasoning engine <select aria-label="Reasoning engine" value={briefRoute} onChange={e=>void saveBriefRoute(e.target.value,briefWorkflow)}><option value="codex">Codex subscription</option><option value="claude-code">Claude subscription</option><option value="ollama">Local model</option></select></label>
-        <label>Briefing workflow <select aria-label="Briefing workflow" value={briefWorkflow} onChange={e=>void saveBriefRoute(briefRoute,e.target.value)}><option value="harness">Olympians: Zeus with Olympus tools (Claude subscription)</option><option value="investigative">Investigate changes and context</option><option value="legacy">Previous briefing workflow</option><option value="shadow">Compare without publishing; keep previous brief</option></select></label>
+        <label>Reasoning engine <select aria-label="Reasoning engine" value={briefWorkflow==="harness"?"claude-code":briefRoute} disabled={briefWorkflow==="harness"} onChange={e=>void saveBriefSetting("briefing.provider.v1",e.target.value)}><option value="codex">Codex subscription</option><option value="claude-code">Claude subscription</option><option value="ollama">Local model</option></select></label>
+        <label>Briefing workflow <select aria-label="Briefing workflow" value={briefWorkflow} onChange={e=>void saveBriefSetting("briefing.workflow.v1",e.target.value)}><option value="harness">Olympians: Zeus with Olympus tools (Claude subscription)</option><option value="investigative">Investigate changes and context</option><option value="legacy">Previous briefing workflow</option><option value="shadow">Compare without publishing; keep previous brief</option></select></label>
+        {briefWorkflow==="harness"?<label>Briefing model <select aria-label="Briefing model" value={briefModel} disabled={briefModelBusy} onChange={e=>void saveBriefModel(e.target.value)}>{!["claude-opus-5-5","claude-sonnet-5-5"].includes(briefModel)?<option value={briefModel} disabled>Unavailable model — choose again</option>:null}<option value="claude-opus-5-5">Opus 5.5</option><option value="claude-sonnet-5-5">Sonnet 5.5</option></select></label>:null}
         <p>Applies to the next brief. An unavailable engine reports the problem without switching providers.</p>
         <label>Memory updates <select aria-label="Memory updates" value={memoryRoute} onChange={e=>void saveMemoryRoute(e.target.value)}><option value="codex">Codex subscription</option><option value="claude-code">Claude subscription</option><option value="ollama">Local model</option></select></label>
         <p>When conversation memory is enabled, this engine prepares durable notes from eligible conversations.</p>

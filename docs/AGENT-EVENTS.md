@@ -1,12 +1,7 @@
 # Agent events
 
-Every agent run reports its work through one normalized event stream. The
-activity feed reads it today; the Pantheon figures and usage telemetry are meant
-to read the same stream, so what the dashboard shows is what an agent did.
-
-This is step 2 of the harness plan agreed on November 11, 2026: one event shape
-first, fed from the run path that already exists, with no change to how any run
-behaves.
+The activity feed and Pantheon consume normalized events emitted by supported
+run paths. Engine coverage varies. A missing event alone establishes no outcome.
 
 ## What an event is
 
@@ -17,7 +12,7 @@ behaves.
 | `runId` | The owning run's id in its own table: a delegation run, a skill run, or a model request |
 | `engine` | `claude-code`, `codex` or `ollama` |
 | `agent` | The Armory role credited, for example `coding-delegate` (Hephaestus) |
-| `kind` | `run_started`, `thinking`, `message`, `file_read`, `file_edit`, `search`, `command`, `subagent_started`, `tool_call`, `tool_failed`, `result`, `error`, `plan` |
+| `kind` | `run_started`, `thinking`, `message`, `file_read`, `file_edit`, `source_read`, `source_edited`, `source_unknown`, `search`, `command`, `subagent_started`, `tool_call`, `tool_failed`, `result`, `error`, `plan` |
 | `summary` | One short line, at most 160 characters |
 | `detail` | Optional longer text, at most 2,000 characters: a thought, a message, a full command, or a result's measurements |
 | `tool`, `path` | The tool used, and the file for a read or edit |
@@ -29,8 +24,8 @@ events, oldest first, optionally for one run or after a known id.
 
 ## What is deliberately not recorded
 
-- **Tool results.** A result can hold file or mail text. Only a failure is
-  recorded, as `tool_failed`, with no content.
+- **Tool result contents.** The event stream records a bounded description
+  of a supported outcome without retaining the returned body or error text.
 - **A run's final answer.** A `result` event carries measurements (turns,
   duration, token usage, cost when the engine reports one). The answer stays
   with the run that owns it.
@@ -38,15 +33,38 @@ events, oldest first, optionally for one run or after a known id.
 Thoughts, messages and commands are stored as bounded excerpts in the local
 database. Nothing here leaves the machine.
 
+## Artifact activity
+
+For Claude Code streams, `tool_activity.rs` keeps a bounded table of pending
+requests per stream, keyed by helper identity and tool call ID. A file read,
+file edit or vault note tool request records intent. A matching reply yields
+a new outcome event. Vault reads require the same returned path and nonempty
+text. File reads and edits reflect a provider-reported nonempty, non-error
+result. This does not verify a disk revision. Missing or ambiguous evidence
+stays unconfirmed. A normal terminal frame flushes unresolved requests.
+If a process vanishes first, a request alone still proves no access.
+The pairing keys live only in the observer. The stored events retain run,
+agent, tool, path and order. Overlapping requests to the same path cannot
+be paired individually after restart.
+
+The [Command map](COMMAND-MISSION-PANTHEON.md) uses the recent feed for
+history and live notifications for motion. A restored row alone cannot
+trigger a new source pulse. Only primary-agent paths are attributed to a
+figure. Nested helper records remain in the feed. Session observations
+from repository inspection, vault recall and citations keep their own
+attribution. The bridge handles the same event once per mounted observer.
+The source activity window is in memory. A separate per-run native event
+query can retrieve older stored rows.
+
 ## Sources
 
 | Source | State |
 | --- | --- |
-| Claude Code delegation (`delegation.rs`) | Wired: every stream line is normalized by `normalize_claude_line` before the existing phase tracking runs. Phase tracking is unchanged. |
+| Claude Code delegation (`delegation.rs`) | A stream-scoped observer processes frames before existing phase tracking. |
 | Skill runs (`skill_runner.rs`) | Wired: every frame of a tool run, plus a start note and any refusal by Olympus's own checks. See [SKILL-RUNNER.md](SKILL-RUNNER.md). |
 | Background jobs on Codex, Claude Code and local models | Wired at the shared entry points (`subscription_jobs::run_on`, `execution::structured`): a job is one request with no tools, so it reports a start and an outcome (finished, stopped, blocked) with model, duration and reported usage. Briefing, memory, mail analysis and research jobs all pass through here. |
 | Codex's own step stream | Not wired. How much it reveals is untested. |
-| Interactive chat turns | Not wired. |
+| Interactive chat turns | Claude tool streams report normalized steps. Repository and vault observations have separate session records. |
 
 ## Observed usage
 
@@ -67,10 +85,10 @@ groups it by run (runs in progress first), and derives which agents are working:
 until it reports its own `result` or `error`; a helper's result does not end its
 parent.
 
-Since 0.72.0 Command's left column has two tabs, **Activity** and **Armory**.
+The Workspace has **Home** and **Armory** tabs.
 The Armory tab lists agents, plugins and skills with their state and holds
 "Add resources & skills"; each row, and its corner button, opens the full
-Armory dialog at that item. The Activity tab is the **Activity Deck** (`ActivityDeck`, model in
+Armory dialog at that item. Home is the **Activity Deck** (`ActivityDeck`, model in
 `src/services/activityDeck.ts`). It is built only from skill runs and this
 feed:
 
@@ -112,8 +130,11 @@ nothing new is recorded and nothing is estimated.
   there is none.
 - **Quiet.** A running operation whose latest event (its own or a hand-off's)
   is more than three minutes old says "No activity recorded since …". It is
-  not called stalled or failed; restart recovery already closes runs that a
-  restart interrupted.
+  not called stalled or failed. Startup recovery marks abandoned model requests
+  interrupted and appends a terminal error to their unfinished activity streams.
+  It also repairs previously interrupted requests missing that event. Existing
+  outcomes and unrelated runs stay intact; recovery neither retries work nor
+  repeats its terminal event on later starts.
 - **Failure kind.** A stopped operation's recorded reason is read as *Needs
   you* (sign-in, authorization, approval, usage limit), *Outside service*
   (timeout, unreachable, rate limit) or *Olympus issue* (anything else)
@@ -153,7 +174,15 @@ the development inbox.
 
 ## Verification
 
+The artifact mapping and browser checks are in `scripts/test-artifact-stars.mjs`
+and `scripts/test-artifact-stars-browser.mjs`. The latter takes the local Vite
+origin and drives `?flagship&workspace&star-demo&scenario=idle` on the harness.
+After `npm run build`, `scripts/test-artifact-navigation.mjs` checks the
+production browser bundle with fixture data. Opening a project through a
+star and returning to Command must preserve an unsent draft.
+
 `cargo test --lib agent_events` covers normalization, the two privacy rules
 above, and storage order and paging. `scripts/test-agent-events.mjs` covers the deck model (planning, hand-off, queue, failure, concurrent runs, no invented progress) and
 merging, grouping, the working-agent rule, the figure transitions against the real state machine, and skill run bookkeeping. No delegated run has been
-executed with this in place, so the feed has not been seen with live data.
+  executed with this in place. Native opening briefs and background jobs have
+  exercised the live feed; that does not prove coding delegation.

@@ -1,5 +1,6 @@
 import { DEFAULT_VOICE_PREFERENCES, normalizeVoicePreferences, preferredDepth, voiceBehavior, VOICE_PREVIEW_PHRASE, type VoicePreferences } from "./voicePreferences";
 import { invoke } from "@tauri-apps/api/core";
+import { localBriefParts, streamLocalBrief, type LocalBriefClip, type LocalBriefStream } from "./localBriefAudio";
 import { useSyncExternalStore } from "react";
 import { isTauriRuntime } from "./launcher";
 import { voiceHttpError } from "./voiceHttpError";
@@ -20,6 +21,8 @@ interface VoiceCallbacks {
   navigate:(action:VoiceUiAction)=>void;
 }
 export interface VoiceDependencies {
+  localStream?: LocalBriefStream;
+  localCancel?: (requestId:string) => Promise<void>;
   elevenSynthesize?:(request:ElevenRequest)=>Promise<ElevenAudio>;
   elevenCancel?:(requestId:string)=>Promise<void>;
   secret:(settings:VoicePreferences,preview:boolean)=>Promise<{value:string;expires_at:number}>;
@@ -59,10 +62,14 @@ export class RealtimeVoice {
   private speechSerial=0;
   private clipSignalStop:(()=>void)|null=null;
   private cancelElevenOutput(){
-    this.clipSignalStop?.();this.clipSignalStop=null;
     const id=this.elevenRequest;this.elevenRequest=null;
-    if(id?.startsWith("local-"))void invoke("cancel_local_speech").catch(()=>{});
+    if(id?.startsWith("local-stream-"))void (this.deps.localCancel?.(id) ?? invoke("cancel_local_speech",{requestId:id})).catch(()=>{});
+    else if(id?.startsWith("local-"))void invoke("cancel_local_speech").catch(()=>{});
     else if(id)void (this.deps.elevenCancel??cancelEleven)(id).catch(()=>{});
+    this.releaseClip();
+  }
+  private releaseClip(){
+    this.clipSignalStop?.();this.clipSignalStop=null;
     if(this.elevenAudio){this.elevenAudio.onended=null;this.elevenAudio.onerror=null;this.elevenAudio.pause();this.elevenAudio.removeAttribute("src");this.elevenAudio.load();this.elevenAudio=null;}
     if(this.elevenUrl){URL.revokeObjectURL(this.elevenUrl);this.elevenUrl=null;}
   }
@@ -340,9 +347,69 @@ export class RealtimeVoice {
     const outputGeneration=this.outputGeneration;
     this.timers.push(setTimeout(()=>{if(this.output&&this.outputGeneration===outputGeneration)this.fail("Voice output timed out. The full answer remains in your conversation.");},60000));
   }
+  private async speakBriefParts(answer:VoiceAnswer, parts:string[]) {
+    const id = "local-stream-" + crypto.randomUUID();
+    const serial = ++this.speechSerial;
+    this.elevenRequest = id;
+    const current = () => this.elevenRequest === id && this.speechSerial === serial && this.output === answer;
+    const clips: LocalBriefClip[] = [];
+    let next = 0, workerDone = false, playing = false;
+    const fail = () => { if (current()) this.fail("Local briefing audio stopped. The full brief remains in the conversation."); };
+    this.timers.push(setTimeout(fail, 180000));
+    // IPC may resolve before its last channel event. Both the worker and the
+    // final audio element must finish before we mark the message as played.
+    const playNext = () => {
+      if (!current() || playing) return;
+      if (workerDone && next === parts.length) {
+        this.elevenRequest = null;
+        this.finishOutput(this.snapshot.muted ? "unavailable" : "completed");
+        this.patch({phase:this.outputOnly ? "IDLE" : "LISTENING",level:0});
+        this.armIdle();
+        if (this.outputOnly) this.stop();
+        return;
+      }
+      const clip = clips[next];
+      if (!clip) { this.patch({phase:"PROCESSING",level:0}); return; }
+      try {
+        playing = true;
+        const audio = this.deps.audio();
+        this.elevenAudio = audio;
+        const bytes = speechBytes(clip);
+        this.elevenUrl = URL.createObjectURL(new Blob([bytes],{type:"audio/wav"}));
+        audio.muted = this.snapshot.muted;
+        audio.src = this.elevenUrl;
+        this.clipSignalStop = this.deps.signal?.attachClip(audio,bytes) ?? null;
+        audio.onerror = fail;
+        audio.onended = () => {
+          if (!current() || this.elevenAudio !== audio) return;
+          this.releaseClip();
+          playing = false;
+          next++;
+          playNext();
+        };
+        void audio.play().then(() => {
+          if (current() && this.elevenAudio === audio) this.patch({phase:"SPEAKING"});
+        }, fail);
+      } catch { fail(); }
+    };
+    try {
+      await (this.deps.localStream ?? streamLocalBrief)(parts,this.preferences.localVoice,id,clip => {
+        if (!current()) return;
+        if (clip.index !== clips.length || clip.index >= parts.length) { fail(); return; }
+        clips.push(clip);
+        playNext();
+      });
+      workerDone = true;
+      playNext();
+    } catch { fail(); }
+  }
   private async speakClip(answer:VoiceAnswer){
     clearTimeout(this.idleTimer);
     const local=this.preferences.speechProvider==="local";
+    if (local && answer.messageId?.startsWith("conversation-briefing-")) {
+      const parts = localBriefParts(answer.spokenResponse);
+      if (parts.length) return this.speakBriefParts(answer,parts);
+    }
     const id=`${local?"local":"eleven"}-${crypto.randomUUID()}`;
     const serial=++this.speechSerial;
     this.elevenRequest=id;

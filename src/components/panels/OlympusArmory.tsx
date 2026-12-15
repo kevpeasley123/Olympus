@@ -9,10 +9,12 @@ import { AgentEmblem } from "./AgentEmblem";
 import { ActivityDeck } from "./ActivityDeck";
 import { DECK_ROLES } from "../../services/activityDeck";
 import { GmailSettings } from "./GmailSettings";
+import { SkillFinder } from "./SkillFinder";
+import { SavedEntry } from "./SavedEntry";
 import { ResourceIntake } from "./ResourceIntake";
 import { onArmoryInspection } from "../../services/armoryNavigation";
 import { useEffect, useState, useRef } from "react";
-import { ArrowUpRight, CircleDot, Plug, Sparkles, X, ChevronRight, ShieldCheck } from "lucide-react";
+import { ArrowUpRight, Search, CircleDot, Plug, Sparkles, X, ChevronRight, ShieldCheck } from "lucide-react";
 import { Modal } from "../Modal";
 import { commandCatalog, type CommandCatalog, type CommandRole } from "../../services/commandAgents";
 import type { CapabilitySnapshot, MissionSnapshot, Mission, Capability } from "../../services/capabilities";
@@ -31,10 +33,11 @@ interface Props {
   capabilities: CapabilitySnapshot | null; missions: MissionSnapshot | null;
   error?: string | null; missionsError?: string | null; preview: boolean;
   selectedAgent: string; onSelectAgent: (id: string) => void;
+  workspace?: React.ReactNode;
   onDestination: (destination: Mission["destination"]) => void;
   onInspectResearch?: (runId?: string) => void;
 }
-export function OlympusArmory({projectNames,capabilities, missions, error, missionsError, preview, selectedAgent, onSelectAgent, onDestination, onInspectResearch}: Props) {
+export function OlympusArmory({projectNames,capabilities, missions, error, missionsError, preview, selectedAgent, onSelectAgent, onDestination, onInspectResearch, workspace}: Props) {
   const highlight=useAgentHighlight();
   const [catalog, setCatalog] = useState<CommandCatalog | null>(preview ? fixture.empty as CommandCatalog : null);
   const [catalogError, setCatalogError] = useState("");
@@ -111,13 +114,13 @@ export function OlympusArmory({projectNames,capabilities, missions, error, missi
         {agent.history&&<p className="armory-muted">{agent.history.count} recorded {agent.history.unit}. {agent.history.lastAt?`Last observed ${new Date(agent.history.lastAt).toLocaleString()}`:"No execution history yet."}</p>}
       </section> : category==="Agents" ? <div className="armory-agent-list">{roles.map(role=><button className="armory-agent-entry" key={role.id} onClick={()=>inspectAgent(role)}><span className="agent-celestial"><AgentEmblem id={role.id} size={24}/></span><span><strong>{role.name}</strong><span>{role.description}</span></span><small>{status(role)}</small><ChevronRight size={16}/></button>)}{!catalog&&<p>Agent observations unavailable.</p>}<p className="armory-footnote">Zeus is Olympus Core, pinned above the filtered roles. Dionysus is a placeholder. Inspecting a loadout does not start work or grant permission.</p></div>
       : category==="Plugins" ? <><p className="armory-intro">Connections and local adapters. Model routes and delegated executors remain in agent loadouts.</p><div className="armory-plugin-list">{plugins.map(t=>t.id==="gmail"?<GmailSettings key={t.id} pluginRow/>:<button key={t.id} onClick={()=>setItem(t)}><span className="plugin-port"><Plug size={18}/></span><span><strong>{t.name}</strong><small>{t.toolKind}</small></span><span className="armory-state">{pluginStatus(t)}</span></button>)}</div>{!capabilities&&<p>Capabilities unavailable.</p>}<p className="armory-footnote">Available is configured readiness, not proof of authentication or a successful live call.</p></>
-      : <><ProjectChangeReview projects={projectNames} /><button className="collection-launch" onClick={()=>{setCollectionOpen(!collectionOpen);setItem(null);}} aria-expanded={collectionOpen}><span>Superpowers<small>Skill collection · curated reference</small></span><span>{collectionOpen?"Close":"Inspect"}</span></button>{collectionOpen&&<SkillCollection connected={!!capabilities?.skills.some(s=>s.id==="hephaestus-engineering")}/>}<div className="armory-skill-list">{capabilities?.skills.map((s,i)=><button key={s.id} onClick={()=>setItem(s)}><span className="skill-inscription">{String(i+1).padStart(2,"0")}</span><Sparkles size={16}/><span><strong>{s.name}</strong><small>{s.purpose}</small></span><ChevronRight size={16}/></button>)}{!capabilities&&<p>Skills unavailable.</p>}</div></>}
+      : <SkillFinder skills={capabilities?.skills} inspect={setItem}><ProjectChangeReview projects={projectNames} /><button className="collection-launch" onClick={()=>{setCollectionOpen(!collectionOpen);setItem(null);}} aria-expanded={collectionOpen}><span>Superpowers<small>Skill collection · curated reference</small></span><span>{collectionOpen?"Close":"Inspect"}</span></button>{collectionOpen&&<SkillCollection connected={!!capabilities?.skills.some(s=>s.id==="hephaestus-engineering")}/>}</SkillFinder>}
       {item?.id==="gmail" && (agent || category!=="Plugins") && <GmailSettings pluginRow/>}
-      {item&&item.id!=="gmail"&&<section ref={detailRef} tabIndex={-1} className="armory-item-detail" aria-label="Capability detail"><button className="armory-close" aria-label="Close capability detail" onClick={()=>setItem(null)}><X size={16}/></button><span className="command-eyebrow">{item.kind==="skill"?"SKILL CONTRACT":"CAPABILITY CONTRACT"}</span><h3>{item.name}</h3>{item.kind==="tool"?<><p>{item.detail}</p><h4>Authority</h4><p>{item.authority}</p><h4>Approval</h4><p>{item.approval==="required"?"Required for every use":item.approval==="writes"?"Required for writes":"No additional approval in this contract"}</p><h4>Supported actions</h4><p>{item.capabilities.join(" / ")}</p></>:<><p>{item.purpose}</p><h4>Input / output</h4><p>{item.inputs}</p><p>{item.output}</p><h4>Effects</h4><p>{item.effects}</p>{item.instructions&&<><h4>Instructions</h4><p className="resource-guidance">{item.instructions}</p></>}</>}</section>}
+      {item&&item.id!=="gmail"&&<section ref={detailRef} tabIndex={-1} className="armory-item-detail" aria-label="Capability detail"><button className="armory-close" aria-label="Close capability detail" onClick={()=>setItem(null)}><X size={16}/></button><span className="command-eyebrow">{item.kind==="skill"?(item.saved?"SAVED IN YOUR ARMORY":"SKILL CONTRACT"):"CAPABILITY CONTRACT"}</span><h3>{item.name}</h3>{item.kind==="tool"?<><p>{item.detail}</p><h4>Authority</h4><p>{item.authority}</p><h4>Approval</h4><p>{item.approval==="required"?"Required for every use":item.approval==="writes"?"Required for writes":"No additional approval in this contract"}</p><h4>Supported actions</h4><p>{item.capabilities.join(" / ")}</p></>:<>{item.saved?<SavedEntry key={item.id} id={item.id} onChoose={leave}/>:<><p>{item.purpose}</p><h4>Input / output</h4><p>{item.inputs}</p><p>{item.output}</p><h4>Effects</h4><p>{item.effects}</p>{item.instructions&&<><h4>Instructions</h4><p className="resource-guidance">{item.instructions}</p></>}</>}</>}</section>}
       </div><footer className="armory-dialog-footer"><span>{preview?"Synthetic preview":"Observed runtime state"}</span></footer>
     </Modal>
   </>;
-  const tabs=<nav className="deck-tabs" aria-label="Left column views">{(["activity","armory"] as const).map(name=><button key={name} type="button" aria-pressed={pane===name} onClick={()=>setPane(name)}>{name==="activity"?"Activity":"Armory"}</button>)}</nav>;
+  const tabs=<nav className="deck-tabs" aria-label="Left column views">{(["activity","armory"] as const).map(name=><button key={name} type="button" aria-pressed={pane===name} onClick={()=>setPane(name)}>{name==="activity" ? (workspace ? "Home" : "Activity") : "Armory"}</button>)}</nav>;
   const skillCount=capabilities ? capabilities.skills.length+executableSkills.length : executableSkills.length;
   if(pane==="armory") return <aside className="olympus-armory activity-deck" aria-label="Armory">
     <header className="armory-heading deck-heading">
@@ -126,6 +129,9 @@ export function OlympusArmory({projectNames,capabilities, missions, error, missi
       <button type="button" className="deck-manage" onClick={()=>show(category)} aria-haspopup="dialog" aria-label="Open the Armory" title="Open the full Armory"><ArrowUpRight size={14}/></button>
     </header>
     {tabs}
+    {capabilities?.skills.some(s=>s.saved)&&<button type="button" className="armory-find-shortcut" onClick={()=>{
+      show("Skills");requestAnimationFrame(()=>document.querySelector<HTMLInputElement>(".skill-finder input")?.focus());
+    }}><Search size={14}/>Find a skill</button>}
     {(error||catalogError||missionsError)&&<p className="armory-caution">Some observations are unavailable. <button onClick={()=>{setRevision(n=>n+1);show("Agents")}}>Review</button></p>}
     <section className="deck-section deck-idle armory-pane" aria-label="Agents">
       <h3>Agents <span>({catalog?roles.length:"—"})</span></h3>
@@ -147,8 +153,8 @@ export function OlympusArmory({projectNames,capabilities, missions, error, missi
     </div>
     {armoryDialog}
   </aside>;
-  return <aside className="olympus-armory activity-deck" aria-label="Activity Deck">
-    <ActivityDeck roster={catalog?roles.map(role=>{const held=operations.find(m=>m.steps.some(s=>s.agent===role.id&&s.state==="active")),waiting=operations.find(m=>m.status==="waiting"&&m.steps.some(s=>s.agent===role.id));const mission=waiting??held;
+  return <aside className="olympus-armory activity-deck" aria-label={workspace ? "Projects and activity" : "Activity Deck"}>
+    <ActivityDeck workspace={workspace} roster={catalog?roles.map(role=>{const held=operations.find(m=>m.steps.some(s=>s.agent===role.id&&s.state==="active")),waiting=operations.find(m=>m.status==="waiting"&&m.steps.some(s=>s.agent===role.id));const mission=waiting??held;
       return {id:role.id,name:role.name,description:role.description,readiness:role.kind==="orchestrator"||role.status==="AVAILABLE"?"Idle":role.status==="PLACEHOLDER"?"Planned":role.status==="UNPROVEN"?"Unverified":"Unavailable",
         mission:mission&&role.kind!=="orchestrator"?{title:mission.title,step:mission.steps.find(s=>s.agent===role.id&&s.state==="active")?.label??mission.title,waiting:!!waiting}:null,bind:highlight.bind(role.id)};}):null}
       tabs={tabs} onInspectProfile={id=>{const role=roles.find(r=>r.id===id);if(role){show("Agents");inspectAgent(role);}}}>

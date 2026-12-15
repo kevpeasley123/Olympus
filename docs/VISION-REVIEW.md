@@ -35,14 +35,26 @@ Rules with no opinion, run on every opening brief (`check_brief`,
 | `brief.spoken-length` | more than 110 words |
 | `brief.no-written-dates` | a month followed by a number, or 11/18 and 2026-11-18 forms |
 | `brief.no-version-numbers` | three-part numbers such as 0.65.0 |
-| `brief.no-labels` | a colon (not in a clock time), a semicolon or parentheses |
+| `brief.no-labels` | a colon (not in a clock time), a semicolon or parentheses; diagnostic only, never a model-retry trigger |
 | `brief.no-source-narration` | "Gmail is connected", "since your last brief" and the like |
 | `brief.no-exclamation` | an exclamation mark |
 | `brief.settled-stays-out` | at least 60% of a settled matter's distinctive words (two or more) |
 | `brief.greeting` | no greeting at the start |
 
-Two checks are read from what runs did: `brief.delivered` (completed versus
-failed briefs) and `loops.capped` (root runs with at most one `Retry:`).
+`brief.delivered` measures new harness requests with a chat destination, including
+automatic openings and explicit refreshes. The request and run start together.
+A per-run hash identifies the intended conversation. An exact match between the
+completed root reply and its first, non-imported assistant message records a
+save in the same transaction. A rollback removes the receipt too. Voice updates
+and later deletion leave that historical count alone. No message content is
+stored in these checks. This measures a successful chat save, with no claim
+about reading, playback, app opens without requests, or editorial quality.
+
+Failures count as misses. Completed runs get one minute for the save to arrive.
+A late save corrects the count. Stopped requests, older unmarked attempts,
+diagnostics, standalone Armory runs and reused previews supply no delivery score.
+Other editorial checks still describe generated writing. `loops.capped` counts
+root runs with at most one `Retry:`.
 
 A brief that breaks any rule is written again once, given the broken rules,
 unless the run already spent its one rewrite on a rejection; the brief that
@@ -89,8 +101,12 @@ Each review's proposals are stored in `vision_proposals` (migration 12), with a
 
 - An accepted **instruction** for a skill is in effect at once: every run of
   that skill is given it, word for word, as "Kevin's standing guidance"
-  (`standing_guidance`, twelve at most, oldest first), below its own
-  instructions. Removing it takes it out. This is how Olympus changes its own
+  (`standing_guidance`, the latest twelve in chronological order), below its own
+  instructions. Each entry includes its validated acceptance date; missing or
+  malformed dates are explicitly unavailable. Newer explicit corrections from
+  Kevin govern the matter they correct, while unrelated guidance and conditions
+  remain in effect. Newer summaries or praise alone do not replace instructions.
+  Removing it takes it out. This is how Olympus changes its own
   behaviour without new code, by Kevin's decision.
 - Accepted **build**, **check** and **setting** proposals are listed "For the
   next coding session". A coding session on Kevin's PC reads them with
@@ -113,16 +129,21 @@ failing silently; every skill checks its answer and rewrites it once.
 ## Deciding by chat or voice (0.85.0)
 
 Kevin talks to Olympus only through the chat window or the microphone, so the
-decisions live there too. A short message that names the thing and the verb is
+decisions live there too. An explicit, standalone plural command in a saved chat is
 carried out without an engine run (`src/services/chatDecisions.ts`):
 
 - "accept the proposals" / "dismiss the proposals" / "what are the proposals"
 - "approve the expectations" / "what are the expectations"
 
-Only what is still `proposed` is touched, and the reply says exactly what
-changed. A question, a negation, or a message over twelve words goes to the
-model as conversation; the system prompt tells it to point Kevin at these
-phrases and that it cannot decide for him. The Diagnostics buttons still work.
+The native batch transaction requires exactly the pending IDs chat read for each
+named group. Stale or truncated sets roll back. A hypothetical, partial request,
+question about acting, negation, quotation or message with an attachment cannot
+trigger bulk approval. Temporary chats and failed message saves cannot apply
+decisions. Use the individual buttons for exceptions. These remain available
+even when the latest review is absent from recent activity. The weekly switch
+comes from the report without fetching conversation history.
 
-A build proposal a release has since delivered is marked `done` when proposals
-are read (`BUILT` in `expectations.rs`), so finished work never waits on Kevin.
+Reading proposals preserves every decision and its date. A title can recur
+when a problem comes back, so only a deliberate action marks work done.
+Older accepted instructions outside the twelve most recent per skill appear
+separately in Diagnostics. Removing a newer instruction can restore an older one.
